@@ -11,12 +11,6 @@ const BUILD_DATE = '2025-05-29';
 console.info(`[App] ConnectHub v${APP_VERSION} (built: ${BUILD_DATE})`);
 console.debug('[App] Initializing application');
 
-// Redirect old hash-based URLs to clean URLs
-if (window.location.hash.startsWith('#/')) {
-    const cleanPath = window.location.hash.replace(/^#/, '');
-    window.history.replaceState({}, '', cleanPath);
-}
-
 // Initialize the application when DOM is fully loaded
 document.addEventListener('DOMContentLoaded', () => {
     console.info('[App] DOM content loaded, starting application initialization');
