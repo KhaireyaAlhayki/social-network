@@ -4,19 +4,18 @@ import (
 	// "fmt"
 	"log"
 	"net/http"
-	"social-network/database"
+
+	// "social-network/database"
+	"social-network/server/db/sqlite"
 	"social-network/server/websocket"
 )
 
 // The SignupAPI, LoginAPI, and LogoutAPI handlers are defined in user_handlers.go in the same package.
 
 func main() {
-	// Initialize the database
-	db, err := database.DataBase()
-	if err != nil {
-		log.Fatalf("Failed to initialize database: %v", err)
-	}
-	defer db.Close()
+	// Initialize DB and run migrations
+	db := sqlite.ConnectAndMigrate("social-network.db", "server/db/migrations/sqlite")
+	_ = db // Use db as needed
 
 	// Serve static files (JS, CSS, assets)
 	fs := http.FileServer(http.Dir("./static"))
