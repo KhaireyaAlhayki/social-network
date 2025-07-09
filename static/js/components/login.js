@@ -105,8 +105,16 @@ async function handleLoginSubmit(event) {
         const result = await login(identifier, password);
 
         if (result.success) {
+            // Store user object for later use
+            if (result.data) {
+                localStorage.setItem('currentUser', JSON.stringify(result.data));
+            }
             console.info("[Login] Login successful, redirecting to home page");
-            window.location.href = '/home';
+            if (window.appRouter) {
+                window.appRouter.navigate('/home');
+            } else {
+                window.location.href = '/home';
+            }
         } else {
             console.warn("[Login] Login failed:", result.error || 'Unknown error');
 
