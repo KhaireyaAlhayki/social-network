@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"social-network/server/services"
@@ -29,15 +30,15 @@ func SignupAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Parse fields
-		req.FirstName = r.FormValue("firstName")
-		req.LastName = r.FormValue("lastName")
+		req.FirstName = r.FormValue("first_name")
+		req.LastName = r.FormValue("last_name")
 		req.Username = r.FormValue("username")
 		req.Email = r.FormValue("email")
 		req.Gender = r.FormValue("gender")
-		req.DateOfBirth = r.FormValue("dateOfBirth")
+		req.DateOfBirth = r.FormValue("date_of_birth")
 		req.Password = r.FormValue("password")
 		req.Nickname = r.FormValue("nickname")
-		req.AboutMe = r.FormValue("aboutMe")
+		req.AboutMe = r.FormValue("about_me")
 		// Handle avatar upload
 		file, handler, err := r.FormFile("avatar")
 		if err == nil && handler != nil {
@@ -60,7 +61,10 @@ func SignupAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	user, err := services.RegisterUser(context.Background(), req)
 	if err != nil {
+		log.Printf("Signup error: %v", err)
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusInternalServerError)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
@@ -74,14 +78,19 @@ func LoginAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var req LoginRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
+		json.NewEncoder(w).Encode(map[string]string{"error": "Invalid request body"})
 		return
 	}
 	user, err := services.AuthenticateUser(context.Background(), req.UsernameOrEmail, req.Password)
 	if err != nil {
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 		return
 	}
+	log.Printf("User logged in: %s", user.Username)
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(user)
 }
