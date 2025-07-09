@@ -157,12 +157,12 @@ export function getSignupFormErrors(formData) {
     
     const errors = {};
     
-    if (!isValidName(formData.firstName)) {
-        errors.firstName = VALIDATION_ERRORS.FIRST_NAME_INVALID;
+    if (!isValidName(formData.first_name)) {
+        errors.first_name = VALIDATION_ERRORS.FIRST_NAME_INVALID;
     }
 
-    if (!isValidName(formData.lastName)) {
-        errors.lastName = VALIDATION_ERRORS.LAST_NAME_INVALID;
+    if (!isValidName(formData.last_name)) {
+        errors.last_name = VALIDATION_ERRORS.LAST_NAME_INVALID;
     }
 
     if (!isValidUsername(formData.username)) {
@@ -177,16 +177,16 @@ export function getSignupFormErrors(formData) {
         errors.password = VALIDATION_ERRORS.PASSWORD_WEAK;
     }
 
-    if (formData.password !== formData.confirmPassword) {
+    if (formData.password !== formData.confirm_password) {
         console.debug("[Validation] Password confirmation validation failed: passwords don't match");
-        errors.confirmPassword = VALIDATION_ERRORS.PASSWORD_MISMATCH;
+        errors.confirm_password = VALIDATION_ERRORS.PASSWORD_MISMATCH;
     }
     
     if (formData.nickname && (formData.nickname.length < 2 || formData.nickname.length > 30)) {
         errors.nickname = 'Nickname must be between 2 and 30 characters.';
     }
-    if (formData.aboutMe && formData.aboutMe.length > 300) {
-        errors.aboutMe = 'About Me must be at most 300 characters.';
+    if (formData.about_me && formData.about_me.length > 300) {
+        errors.about_me = 'About Me must be at most 300 characters.';
     }
     
     const errorCount = Object.keys(errors).length;
