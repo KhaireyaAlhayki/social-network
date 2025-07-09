@@ -174,16 +174,16 @@ async function handleSignupSubmit(event) {
     }
 
     const formData = {
-        firstName: formElements.firstName.value.trim(),
-        lastName: formElements.lastName.value.trim(),
+        first_name: formElements.firstName.value.trim(),
+        last_name: formElements.lastName.value.trim(),
         username: formElements.username.value.trim(),
         email: formElements.email.value.trim(),
         gender: formElements.gender.value,
-        dateOfBirth: formElements.dateOfBirth.value,
+        date_of_birth: formElements.dateOfBirth.value,
         password: formElements.password.value,
-        confirmPassword: formElements.confirmPassword.value,
+        confirm_password: formElements.confirmPassword.value,
         nickname: formElements.nickname.value.trim(),
-        aboutMe: formElements.aboutMe.value.trim(),
+        about_me: formElements.aboutMe.value.trim(),
         avatar: formElements.avatar && formElements.avatar.files && formElements.avatar.files[0] ? formElements.avatar.files[0] : null
     };
     
