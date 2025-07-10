@@ -1,0 +1,238 @@
+package notifications
+
+import (
+	"database/sql"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Notification struct {
+	ID        string    `json:"id"`
+	UserID    string    `json:"user_id"`
+	Type      string    `json:"type"` // follow_request, group_invitation, group_join_request, group_event, message
+	Title     string    `json:"title"`
+	Content   string    `json:"content"`
+	RelatedID *string   `json:"related_id,omitempty"`
+	IsRead    bool      `json:"is_read"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type Repository struct {
+	db *sql.DB
+}
+
+func NewRepository(db *sql.DB) *Repository {
+	return &Repository{db: db}
+}
+
+func (r *Repository) Create(notification *Notification) error {
+	notification.ID = uuid.New().String()
+	notification.CreatedAt = time.Now()
+
+	query := `
+		INSERT INTO notifications (id, user_id, type, title, content, related_id, is_read, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	`
+
+	_, err := r.db.Exec(query,
+		notification.ID, notification.UserID, notification.Type, notification.Title,
+		notification.Content, notification.RelatedID, notification.IsRead, notification.CreatedAt,
+	)
+
+	return err
+}
+
+func (r *Repository) GetByUserID(userID string) ([]*Notification, error) {
+	query := `
+		SELECT id, user_id, type, title, content, related_id, is_read, created_at
+		FROM notifications
+		WHERE user_id = ?
+		ORDER BY created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var notifications []*Notification
+	for rows.Next() {
+		notification := &Notification{}
+
+		err := rows.Scan(
+			&notification.ID, &notification.UserID, &notification.Type, &notification.Title,
+			&notification.Content, &notification.RelatedID, &notification.IsRead, &notification.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		notifications = append(notifications, notification)
+	}
+
+	return notifications, nil
+}
+
+func (r *Repository) GetUnreadByUserID(userID string) ([]*Notification, error) {
+	query := `
+		SELECT id, user_id, type, title, content, related_id, is_read, created_at
+		FROM notifications
+		WHERE user_id = ? AND is_read = FALSE
+		ORDER BY created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var notifications []*Notification
+	for rows.Next() {
+		notification := &Notification{}
+
+		err := rows.Scan(
+			&notification.ID, &notification.UserID, &notification.Type, &notification.Title,
+			&notification.Content, &notification.RelatedID, &notification.IsRead, &notification.CreatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		notifications = append(notifications, notification)
+	}
+
+	return notifications, nil
+}
+
+func (r *Repository) MarkAsRead(notificationID, userID string) error {
+	query := `
+		UPDATE notifications 
+		SET is_read = TRUE 
+		WHERE id = ? AND user_id = ?
+	`
+
+	result, err := r.db.Exec(query, notificationID, userID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrNotificationNotFound
+	}
+
+	return nil
+}
+
+func (r *Repository) MarkAllAsRead(userID string) error {
+	query := `UPDATE notifications SET is_read = TRUE WHERE user_id = ?`
+
+	_, err := r.db.Exec(query, userID)
+	return err
+}
+
+func (r *Repository) Delete(notificationID, userID string) error {
+	query := `DELETE FROM notifications WHERE id = ? AND user_id = ?`
+
+	result, err := r.db.Exec(query, notificationID, userID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrNotificationNotFound
+	}
+
+	return nil
+}
+
+// Helper functions for creating specific types of notifications
+func (r *Repository) CreateFollowRequestNotification(targetUserID, followerID, followerName string) error {
+	notification := &Notification{
+		UserID:    targetUserID,
+		Type:      "follow_request",
+		Title:     "New Follow Request",
+		Content:   followerName + " wants to follow you",
+		RelatedID: &followerID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateGroupInvitationNotification(userID, groupID, groupName, inviterName string) error {
+	notification := &Notification{
+		UserID:    userID,
+		Type:      "group_invitation",
+		Title:     "Group Invitation",
+		Content:   inviterName + " invited you to join " + groupName,
+		RelatedID: &groupID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateGroupJoinRequestNotification(creatorID, groupID, groupName, requesterName string) error {
+	notification := &Notification{
+		UserID:    creatorID,
+		Type:      "group_join_request",
+		Title:     "Group Join Request",
+		Content:   requesterName + " wants to join " + groupName,
+		RelatedID: &groupID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateGroupEventNotification(userID, groupID, groupName, eventTitle string) error {
+	notification := &Notification{
+		UserID:    userID,
+		Type:      "group_event",
+		Title:     "New Group Event",
+		Content:   "A new event '" + eventTitle + "' was created in " + groupName,
+		RelatedID: &groupID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateMessageNotification(userID, senderID, senderName string) error {
+	notification := &Notification{
+		UserID:    userID,
+		Type:      "message",
+		Title:     "New Message",
+		Content:   "You have a new message from " + senderName,
+		RelatedID: &senderID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+// Error types
+var (
+	ErrNotificationNotFound = &NotificationError{Message: "Notification not found"}
+)
+
+type NotificationError struct {
+	Message string
+}
+
+func (e *NotificationError) Error() string {
+	return e.Message
+}

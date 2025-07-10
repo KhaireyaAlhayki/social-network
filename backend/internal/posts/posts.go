@@ -1,0 +1,326 @@
+package posts
+
+import (
+	"database/sql"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Post struct {
+	ID        string     `json:"id"`
+	UserID    string     `json:"user_id"`
+	Content   string     `json:"content"`
+	ImagePath *string    `json:"image_path,omitempty"`
+	Privacy   string     `json:"privacy"` // public, almost_private, private
+	CreatedAt time.Time  `json:"created_at"`
+	UpdatedAt time.Time  `json:"updated_at"`
+	User      *User      `json:"user,omitempty"`
+	Comments  []*Comment `json:"comments,omitempty"`
+}
+
+type Comment struct {
+	ID        string    `json:"id"`
+	PostID    string    `json:"post_id"`
+	UserID    string    `json:"user_id"`
+	Content   string    `json:"content"`
+	ImagePath *string   `json:"image_path,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	User      *User     `json:"user,omitempty"`
+}
+
+type User struct {
+	ID         string  `json:"id"`
+	FirstName  string  `json:"first_name"`
+	LastName   string  `json:"last_name"`
+	AvatarPath *string `json:"avatar_path,omitempty"`
+}
+
+type Repository struct {
+	db *sql.DB
+}
+
+func NewRepository(db *sql.DB) *Repository {
+	return &Repository{db: db}
+}
+
+func (r *Repository) Create(post *Post) error {
+	post.ID = uuid.New().String()
+	post.CreatedAt = time.Now()
+	post.UpdatedAt = time.Now()
+
+	query := `
+		INSERT INTO posts (id, user_id, content, image_path, privacy, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+	`
+
+	_, err := r.db.Exec(query,
+		post.ID, post.UserID, post.Content, post.ImagePath, post.Privacy,
+		post.CreatedAt, post.UpdatedAt,
+	)
+
+	return err
+}
+
+func (r *Repository) GetByID(id string) (*Post, error) {
+	post := &Post{}
+	query := `
+		SELECT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM posts p
+		JOIN users u ON p.user_id = u.id
+		WHERE p.id = ?
+	`
+
+	user := &User{}
+	err := r.db.QueryRow(query, id).Scan(
+		&post.ID, &post.UserID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt, &post.UpdatedAt,
+		&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	post.User = user
+
+	// Get comments
+	comments, err := r.GetCommentsByPostID(id)
+	if err != nil {
+		return nil, err
+	}
+	post.Comments = comments
+
+	return post, nil
+}
+
+func (r *Repository) GetFeedForUser(userID string) ([]*Post, error) {
+	query := `
+		SELECT DISTINCT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM posts p
+		JOIN users u ON p.user_id = u.id
+		WHERE (p.privacy = 'public') OR
+		      (p.privacy = 'almost_private' AND EXISTS (
+		          SELECT 1 FROM followers f 
+		          WHERE f.follower_id = ? AND f.following_id = p.user_id AND f.status = 'accepted'
+		      )) OR
+		      (p.user_id = ?)
+		ORDER BY p.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var posts []*Post
+	for rows.Next() {
+		post := &Post{}
+		user := &User{}
+
+		err := rows.Scan(
+			&post.ID, &post.UserID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt, &post.UpdatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		post.User = user
+		posts = append(posts, post)
+	}
+
+	return posts, nil
+}
+
+func (r *Repository) GetByUserID(userID, currentUserID string) ([]*Post, error) {
+	// Check if current user can see posts from target user
+	canSee, err := r.canUserSeePosts(userID, currentUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	if !canSee {
+		return []*Post{}, nil // Return empty array if can't see posts
+	}
+
+	query := `
+		SELECT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM posts p
+		JOIN users u ON p.user_id = u.id
+		WHERE p.user_id = ?
+		ORDER BY p.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var posts []*Post
+	for rows.Next() {
+		post := &Post{}
+		user := &User{}
+
+		err := rows.Scan(
+			&post.ID, &post.UserID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt, &post.UpdatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		post.User = user
+		posts = append(posts, post)
+	}
+
+	return posts, nil
+}
+
+func (r *Repository) canUserSeePosts(targetUserID, currentUserID string) (bool, error) {
+	// If same user, can see all posts
+	if targetUserID == currentUserID {
+		return true, nil
+	}
+
+	// Check if target user is public
+	query := `SELECT is_public FROM users WHERE id = ?`
+	var isPublic bool
+	err := r.db.QueryRow(query, targetUserID).Scan(&isPublic)
+	if err != nil {
+		return false, err
+	}
+
+	if isPublic {
+		return true, nil
+	}
+
+	// Check if current user is following target user
+	followQuery := `
+		SELECT COUNT(*) FROM followers 
+		WHERE follower_id = ? AND following_id = ? AND status = 'accepted'
+	`
+	var count int
+	err = r.db.QueryRow(followQuery, currentUserID, targetUserID).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+
+	return count > 0, nil
+}
+
+func (r *Repository) Update(post *Post) error {
+	post.UpdatedAt = time.Now()
+
+	query := `
+		UPDATE posts 
+		SET content = ?, image_path = ?, privacy = ?, updated_at = ?
+		WHERE id = ? AND user_id = ?
+	`
+
+	result, err := r.db.Exec(query, post.Content, post.ImagePath, post.Privacy, post.UpdatedAt, post.ID, post.UserID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrPostNotFound
+	}
+
+	return nil
+}
+
+func (r *Repository) Delete(postID, userID string) error {
+	query := `DELETE FROM posts WHERE id = ? AND user_id = ?`
+
+	result, err := r.db.Exec(query, postID, userID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return ErrPostNotFound
+	}
+
+	return nil
+}
+
+// Comment methods
+func (r *Repository) CreateComment(comment *Comment) error {
+	comment.ID = uuid.New().String()
+	comment.CreatedAt = time.Now()
+
+	query := `
+		INSERT INTO comments (id, post_id, user_id, content, image_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`
+
+	_, err := r.db.Exec(query,
+		comment.ID, comment.PostID, comment.UserID, comment.Content, comment.ImagePath, comment.CreatedAt,
+	)
+
+	return err
+}
+
+func (r *Repository) GetCommentsByPostID(postID string) ([]*Comment, error) {
+	query := `
+		SELECT c.id, c.post_id, c.user_id, c.content, c.image_path, c.created_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM comments c
+		JOIN users u ON c.user_id = u.id
+		WHERE c.post_id = ?
+		ORDER BY c.created_at ASC
+	`
+
+	rows, err := r.db.Query(query, postID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var comments []*Comment
+	for rows.Next() {
+		comment := &Comment{}
+		user := &User{}
+
+		err := rows.Scan(
+			&comment.ID, &comment.PostID, &comment.UserID, &comment.Content, &comment.ImagePath, &comment.CreatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		comment.User = user
+		comments = append(comments, comment)
+	}
+
+	return comments, nil
+}
+
+// Error types
+var (
+	ErrPostNotFound = &PostError{Message: "Post not found"}
+)
+
+type PostError struct {
+	Message string
+}
+
+func (e *PostError) Error() string {
+	return e.Message
+}
