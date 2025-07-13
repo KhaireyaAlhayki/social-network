@@ -8,7 +8,7 @@ CREATE TABLE users (
     avatar_path TEXT,
     nickname TEXT,
     about_me TEXT,
-    is_public BOOLEAN DEFAULT FALSE,
+    is_public BOOLEAN DEFAULT TRUE,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 ); 

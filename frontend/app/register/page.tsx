@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import api from '../../lib/axios';
@@ -16,12 +16,14 @@ interface RegisterForm {
   date_of_birth: string;
   nickname: string;
   about_me: string;
+  avatar?: FileList;
 }
 
 export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [checkingAuth, setCheckingAuth] = useState(true);
   const router = useRouter();
   
   const {
@@ -32,11 +34,49 @@ export default function RegisterPage() {
   } = useForm<RegisterForm>();
 
   const password = watch('password');
+  const avatarInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    checkAuth();
+  }, []);
+
+  const checkAuth = async () => {
+    try {
+      // Check if user is already logged in
+      await api.get('/api/auth/me');
+      // User is authenticated, redirect to dashboard
+      router.push('/dashboard');
+    } catch (error) {
+      // User not authenticated, show registration form
+      setCheckingAuth(false);
+    }
+  };
 
   const onSubmit = async (data: RegisterForm) => {
     setLoading(true);
+    let avatarPath = undefined;
     try {
-      await api.post('/api/auth/register', data);
+      // Handle avatar upload if file is selected
+      if (data.avatar && data.avatar.length > 0) {
+        const formData = new FormData();
+        formData.append('file', data.avatar[0]);
+        const uploadRes = await api.post('/api/auth/upload-avatar', formData, {
+          headers: { 'Content-Type': 'multipart/form-data' },
+        });
+        avatarPath = uploadRes.data.file_path;
+      }
+      // Prepare registration payload
+      const payload: any = {
+        email: data.email,
+        password: data.password,
+        first_name: data.first_name,
+        last_name: data.last_name,
+        date_of_birth: data.date_of_birth,
+        nickname: data.nickname,
+        about_me: data.about_me,
+      };
+      if (avatarPath) payload.avatar_path = avatarPath;
+      await api.post('/api/auth/register', payload);
       toast.success('Account created successfully');
       router.push('/login');
     } catch (error: any) {
@@ -45,6 +85,14 @@ export default function RegisterPage() {
       setLoading(false);
     }
   };
+
+  if (checkingAuth) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary-600"></div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -266,6 +314,20 @@ export default function RegisterPage() {
               {errors.confirmPassword && (
                 <p className="mt-1 text-sm text-red-600">{errors.confirmPassword.message}</p>
               )}
+            </div>
+
+            <div>
+              <label htmlFor="avatar" className="block text-sm font-medium text-gray-700">
+                Avatar/Image (optional)
+              </label>
+              <input
+                id="avatar"
+                type="file"
+                accept="image/*"
+                className="input"
+                {...register('avatar')}
+                ref={avatarInputRef}
+              />
             </div>
           </div>
 
