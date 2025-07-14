@@ -47,6 +47,15 @@ export default function DashboardPage() {
     }
   };
 
+  // Helper to get full avatar URL
+  const getAvatarUrl = (avatarPath?: string) => {
+    if (!avatarPath) return undefined;
+    if (avatarPath.startsWith('/static/uploads/')) {
+      return `http://localhost:8080${avatarPath}`;
+    }
+    return avatarPath;
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -88,7 +97,7 @@ export default function DashboardPage() {
                 <div className="flex items-center space-x-2">
                   {user.avatar_path ? (
                     <img
-                      src={user.avatar_path}
+                      src={getAvatarUrl(user.avatar_path)}
                       alt={`${user.first_name} ${user.last_name}`}
                       className="h-8 w-8 rounded-full"
                     />
@@ -179,7 +188,7 @@ export default function DashboardPage() {
                 <div className="flex items-center space-x-3 mb-4">
                   {user.avatar_path ? (
                     <img
-                      src={user.avatar_path}
+                      src={getAvatarUrl(user.avatar_path)}
                       alt={`${user.first_name} ${user.last_name}`}
                       className="h-10 w-10 rounded-full"
                     />

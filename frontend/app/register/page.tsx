@@ -23,7 +23,8 @@ export default function RegisterPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const [avatarFile, setAvatarFile] = useState<File | null>(null);
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const router = useRouter();
   
   const {
@@ -36,30 +37,31 @@ export default function RegisterPage() {
   const password = watch('password');
   const avatarInputRef = useRef<HTMLInputElement>(null);
 
+  // Handle avatar preview
   useEffect(() => {
-    checkAuth();
-  }, []);
-
-  const checkAuth = async () => {
-    try {
-      // Check if user is already logged in
-      await api.get('/api/auth/me');
-      // User is authenticated, redirect to dashboard
-      router.push('/dashboard');
-    } catch (error) {
-      // User not authenticated, show registration form
-      setCheckingAuth(false);
+    if (!avatarFile) {
+      setAvatarPreview(null);
+      return;
     }
-  };
+    const objectUrl = URL.createObjectURL(avatarFile);
+    setAvatarPreview(objectUrl);
+    return () => URL.revokeObjectURL(objectUrl);
+  }, [avatarFile]);
+
+  // Remove checkingAuth and useEffect
 
   const onSubmit = async (data: RegisterForm) => {
     setLoading(true);
     let avatarPath = undefined;
     try {
       // Handle avatar upload if file is selected
-      if (data.avatar && data.avatar.length > 0) {
+      let fileToUpload = avatarFile;
+      if (!fileToUpload && data.avatar && data.avatar.length > 0) {
+        fileToUpload = data.avatar[0];
+      }
+      if (fileToUpload) {
         const formData = new FormData();
-        formData.append('file', data.avatar[0]);
+        formData.append('file', fileToUpload);
         const uploadRes = await api.post('/api/auth/upload-avatar', formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
@@ -86,13 +88,7 @@ export default function RegisterPage() {
     }
   };
 
-  if (checkingAuth) {
-    return (
-      <div className="min-h-screen flex items-center justify-center">
-        <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-primary-600"></div>
-      </div>
-    );
-  }
+  // Remove if (checkingAuth) return loading spinner
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-gray-50 py-12 px-4 sm:px-6 lg:px-8">
@@ -327,7 +323,33 @@ export default function RegisterPage() {
                 className="input"
                 {...register('avatar')}
                 ref={avatarInputRef}
+                onChange={e => {
+                  const file = e.target.files && e.target.files[0];
+                  setAvatarFile(file || null);
+                }}
               />
+              {avatarPreview && (
+                <div className="mt-2 flex flex-col items-start gap-2">
+                  <img
+                    src={avatarPreview}
+                    alt="Avatar preview"
+                    className="w-24 h-24 object-cover rounded-full border"
+                  />
+                  <button
+                    type="button"
+                    className="text-xs text-red-600 hover:underline"
+                    onClick={() => {
+                      setAvatarFile(null);
+                      setAvatarPreview(null);
+                      if (avatarInputRef.current) {
+                        avatarInputRef.current.value = '';
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
             </div>
           </div>
 
