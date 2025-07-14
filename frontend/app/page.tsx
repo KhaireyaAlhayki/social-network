@@ -1,13 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '../lib/axios';
 
 export default function HomePage() {
   const router = useRouter();
   useEffect(() => {
-    router.push('/login');
+    const checkAuth = async () => {
+      try {
+        await api.get('/api/auth/me');
+        router.push('/dashboard');
+      } catch {
+        router.push('/login');
+      }
+    };
+    checkAuth();
   }, []);
   return (
     <div className="min-h-screen flex items-center justify-center">
