@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import api from '../../lib/axios';
 import toast from 'react-hot-toast';
 import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide-react';
+import { ProfilePage } from '../profile/page';
 
 interface User {
   id: string;
@@ -19,6 +20,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
+  const [selectedPage, setSelectedPage] = useState<'home' | 'profile'>('home');
 
   useEffect(() => {
     checkAuth();
@@ -99,10 +101,14 @@ export default function DashboardPage() {
                     <img
                       src={getAvatarUrl(user.avatar_path)}
                       alt={`${user.first_name} ${user.last_name}`}
-                      className="h-8 w-8 rounded-full"
+                      className="h-8 w-8 rounded-full cursor-pointer"
+                      onClick={() => setSelectedPage('profile')}
                     />
                   ) : (
-                    <div className="h-8 w-8 rounded-full bg-primary-600 flex items-center justify-center">
+                    <div
+                      className="h-8 w-8 rounded-full bg-primary-600 flex items-center justify-center cursor-pointer"
+                      onClick={() => setSelectedPage('profile')}
+                    >
                       <User className="h-4 w-4 text-white" />
                     </div>
                   )}
@@ -128,13 +134,13 @@ export default function DashboardPage() {
       <nav className="bg-white shadow-sm border-b">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex space-x-8">
-            <a
-              href="/dashboard"
-              className="flex items-center space-x-2 py-4 px-1 border-b-2 border-primary-500 text-primary-600"
+            <button
+              onClick={() => setSelectedPage('home')}
+              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'home' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
             >
               <Home className="h-5 w-5" />
               <span>Home</span>
-            </a>
+            </button>
             <a
               href="/users"
               className="flex items-center space-x-2 py-4 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
@@ -149,13 +155,13 @@ export default function DashboardPage() {
               <Users className="h-5 w-5" />
               <span>Groups</span>
             </a>
-            <a
-              href="/profile"
-              className="flex items-center space-x-2 py-4 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+            <button
+              onClick={() => setSelectedPage('profile')}
+              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'profile' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
             >
               <User className="h-5 w-5" />
               <span>Profile</span>
-            </a>
+            </button>
           </div>
         </div>
       </nav>
@@ -163,65 +169,65 @@ export default function DashboardPage() {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
         <div className="px-4 py-6 sm:px-0">
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Left Sidebar */}
-            <div className="lg:col-span-1">
-              <div className="card p-6">
-                <h3 className="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
-                <div className="space-y-3">
-                  <button className="w-full btn btn-primary">
-                    Create Post
-                  </button>
-                  <button className="w-full btn btn-outline">
-                    Create Group
-                  </button>
-                  <button className="w-full btn btn-outline">
-                    Find People
-                  </button>
+          {selectedPage === 'profile' ? (
+            <ProfilePage />
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* Left Sidebar */}
+              <div className="lg:col-span-1">
+                <div className="card p-6">
+                  <h3 className="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
+                  <div className="space-y-3">
+                    <button className="w-full btn btn-primary">
+                      Create Post
+                    </button>
+                    <button className="w-full btn btn-outline">
+                      Create Group
+                    </button>
+                    <button className="w-full btn btn-outline">
+                      Find People
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
-
-            {/* Main Feed */}
-            <div className="lg:col-span-2">
-              <div className="card p-6 mb-6">
-                <div className="flex items-center space-x-3 mb-4">
-                  {user.avatar_path ? (
-                    <img
-                      src={getAvatarUrl(user.avatar_path)}
-                      alt={`${user.first_name} ${user.last_name}`}
-                      className="h-10 w-10 rounded-full"
-                    />
-                  ) : (
-                    <div className="h-10 w-10 rounded-full bg-primary-600 flex items-center justify-center">
-                      <User className="h-5 w-5 text-white" />
+              {/* Main Feed */}
+              <div className="lg:col-span-2">
+                <div className="card p-6 mb-6">
+                  <div className="flex items-center space-x-3 mb-4">
+                    {user.avatar_path ? (
+                      <img
+                        src={getAvatarUrl(user.avatar_path)}
+                        alt={`${user.first_name} ${user.last_name}`}
+                        className="h-10 w-10 rounded-full"
+                      />
+                    ) : (
+                      <div className="h-10 w-10 rounded-full bg-primary-600 flex items-center justify-center">
+                        <User className="h-5 w-5 text-white" />
+                      </div>
+                    )}
+                    <div className="flex-1">
+                      <textarea
+                        placeholder="What's on your mind?"
+                        className="input resize-none"
+                        rows={3}
+                      />
                     </div>
-                  )}
-                  <div className="flex-1">
-                    <textarea
-                      placeholder="What's on your mind?"
-                      className="input resize-none"
-                      rows={3}
-                    />
                   </div>
-                </div>
-                <div className="flex justify-between items-center">
-                  <div className="flex space-x-2">
-                    <button className="btn btn-outline text-sm">
-                      Add Photo
-                    </button>
-                    <button className="btn btn-outline text-sm">
-                      Add GIF
+                  <div className="flex justify-between items-center">
+                    <div className="flex space-x-2">
+                      <button className="btn btn-outline text-sm">
+                        Add Photo
+                      </button>
+                      <button className="btn btn-outline text-sm">
+                        Add GIF
+                      </button>
+                    </div>
+                    <button className="btn btn-primary">
+                      Post
                     </button>
                   </div>
-                  <button className="btn btn-primary">
-                    Post
-                  </button>
                 </div>
-              </div>
-
-              {/* Posts Feed */}
-              <div className="space-y-6">
+                {/* Posts Feed */}
                 <div className="card p-6">
                   <div className="flex items-center space-x-3 mb-4">
                     <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center">
@@ -250,38 +256,9 @@ export default function DashboardPage() {
                     </button>
                   </div>
                 </div>
-
-                <div className="card p-6">
-                  <div className="flex items-center space-x-3 mb-4">
-                    <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center">
-                      <User className="h-5 w-5 text-gray-600" />
-                    </div>
-                    <div>
-                      <h4 className="font-medium text-gray-900">Jane Smith</h4>
-                      <p className="text-sm text-gray-500">5 hours ago</p>
-                    </div>
-                  </div>
-                  <p className="text-gray-900 mb-4">
-                    Excited to be part of this new social network! The features are incredible.
-                  </p>
-                  <div className="flex items-center space-x-4 text-sm text-gray-500">
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>👍</span>
-                      <span>Like</span>
-                    </button>
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>💬</span>
-                      <span>Comment</span>
-                    </button>
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>↗️</span>
-                      <span>Share</span>
-                    </button>
-                  </div>
-                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </main>
     </div>
