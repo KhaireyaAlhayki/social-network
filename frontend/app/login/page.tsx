@@ -41,7 +41,10 @@ export default function LoginPage() {
   const onSubmit = async (data: LoginForm) => {
     setLoading(true);
     try {
-      await api.post('/api/auth/login', data);
+      await api.post('/api/auth/login', data, {
+        withCredentials: true, // for ws
+      });
+      
       toast.success('Logged in successfully');
       router.push('/dashboard');
     } catch (error: any) {
