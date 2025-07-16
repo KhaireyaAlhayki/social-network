@@ -29,8 +29,12 @@ export default function LoginPage() {
       try {
         await api.get('/api/auth/me');
         router.push('/dashboard');
-      } catch {
-        // Not authenticated, show login form
+      } catch (err: any) {
+        if (err.response && err.response.status === 401) {
+          // Not authenticated, show login form (normal)
+        } else {
+          // Optionally handle other errors
+        }
       } finally {
         setCheckingAuth(false);
       }

@@ -86,7 +86,7 @@ func main() {
 	// User routes
 	api.HandleFunc("/users", server.handleGetUsers).Methods("GET")
 	api.HandleFunc("/users/{id}", server.handleGetUser).Methods("GET")
-	api.HandleFunc("/users/{id}", server.handleUpdateUser).Methods("PUT")
+	api.HandleFunc("/users/{id}", authService.RequireAuth(server.handleUpdateUser)).Methods("PUT")
 	api.HandleFunc("/users/{id}/follow", server.handleFollowUser).Methods("POST")
 	api.HandleFunc("/users/{id}/follow", server.handleUnfollowUser).Methods("DELETE")
 	api.HandleFunc("/users/{id}/followers", server.handleGetFollowers).Methods("GET")
@@ -326,32 +326,77 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		FirstName string `json:"first_name"`
-		LastName  string `json:"last_name"`
-		Nickname  string `json:"nickname"`
-		AboutMe   string `json:"about_me"`
-		IsPublic  bool   `json:"is_public"`
-	}
+	contentType := r.Header.Get("Content-Type")
+	if contentType != "" && (contentType == "application/json" || contentType[:16] == "application/json") {
+		// JSON request (no avatar upload)
+		var req struct {
+			FirstName string `json:"first_name"`
+			LastName  string `json:"last_name"`
+			Nickname  string `json:"nickname"`
+			AboutMe   string `json:"about_me"`
+			IsPublic  bool   `json:"is_public"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		currentUser.FirstName = req.FirstName
+		currentUser.LastName = req.LastName
+		currentUser.Nickname = &req.Nickname
+		currentUser.AboutMe = &req.AboutMe
+		currentUser.IsPublic = req.IsPublic
+	} else {
+		// multipart/form-data (possibly with avatar upload)
+		err := r.ParseMultipartForm(10 << 20) // 10MB max memory
+		if err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid multipart form")
+			return
+		}
+		firstName := r.FormValue("first_name")
+		lastName := r.FormValue("last_name")
+		nickname := r.FormValue("nickname")
+		aboutMe := r.FormValue("about_me")
+		isPublic := r.FormValue("is_public") == "true" || r.FormValue("is_public") == "1"
+		currentUser.FirstName = firstName
+		currentUser.LastName = lastName
+		currentUser.Nickname = &nickname
+		currentUser.AboutMe = &aboutMe
+		currentUser.IsPublic = isPublic
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
+		file, handler, err := r.FormFile("avatar")
+		if err == nil && file != nil {
+			defer file.Close()
+			// Save avatar to static/uploads/avatars/{userID}_{filename}
+			avatarDir := "static/uploads/avatars/"
+			if err := os.MkdirAll(avatarDir, 0755); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to create avatar directory")
+				return
+			}
+			avatarFilename := userID + "_" + handler.Filename
+			avatarPath := filepath.Join(avatarDir, avatarFilename)
+			f, err := os.Create(avatarPath)
+			if err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save avatar")
+				return
+			}
+			defer f.Close()
+			if _, err := io.Copy(f, file); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to write avatar file")
+				return
+			}
+			// Store relative path for serving
+			relPath := "/static/uploads/avatars/" + avatarFilename
+			currentUser.AvatarPath = &relPath
+		}
 	}
-
-	currentUser.FirstName = req.FirstName
-	currentUser.LastName = req.LastName
-	currentUser.Nickname = &req.Nickname
-	currentUser.AboutMe = &req.AboutMe
-	currentUser.IsPublic = req.IsPublic
 
 	if err := s.userRepo.Update(currentUser); err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to update user")
 		return
 	}
-
 	auth.WriteJSON(w, http.StatusOK, currentUser)
 }
+
 
 func (s *Server) handleFollowUser(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)

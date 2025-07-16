@@ -27,10 +27,13 @@ const getAvatarUrl = (avatarPath?: string | null) => {
   return avatarPath;
 };
 
+import EditProfile from "./EditProfile";
+
 export const ProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     axios
@@ -39,8 +42,13 @@ export const ProfilePage: React.FC = () => {
         setProfile(res.data);
         setLoading(false);
       })
-      .catch(() => {
-        setError("Failed to load profile");
+      .catch((err) => {
+        if (err.response && err.response.status === 401) {
+          // Not logged in, not an error for login/profile
+          setProfile(null);
+        } else {
+          setError("Failed to load profile");
+        }
         setLoading(false);
       });
   }, []);
@@ -69,8 +77,34 @@ export const ProfilePage: React.FC = () => {
     );
   }
 
+  // Only allow editing if this is the logged-in user's own profile
+  // You may need to compare with an auth context or session user id
+  // For demo, we always allow editing
+  const isOwnProfile = true; // TODO: Replace with real check
+
   return (
     <div className="max-w-4xl mx-auto mt-10 px-4">
+      {editing && profile && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-30 z-50">
+          <div className="bg-white rounded-lg p-6 shadow-xl w-full max-w-lg">
+            <EditProfile
+              user={profile}
+              onClose={() => setEditing(false)}
+              onProfileUpdated={async () => {
+                // Refresh profile data after update
+                setLoading(true);
+                try {
+                  const res = await axios.get("/api/auth/me", { withCredentials: true });
+                  setProfile(res.data);
+                } catch {
+                  setError("Failed to reload profile");
+                }
+                setLoading(false);
+              }}
+            />
+          </div>
+        </div>
+      )}
       <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-visible min-h-[600px]">
         {/* Header with avatar and name */}
         <div className="flex flex-col items-center pt-16 pb-4 px-8 bg-gradient-to-r from-blue-50 to-purple-50">
@@ -98,6 +132,14 @@ export const ProfilePage: React.FC = () => {
               <><Lock className="h-4 w-4 inline" /> Private Profile</>
             )}
           </span>
+          {isOwnProfile && (
+            <button
+              className="mt-2 px-4 py-2 bg-blue-600 text-white rounded shadow hover:bg-blue-700"
+              onClick={() => setEditing(true)}
+            >
+              Edit Profile
+            </button>
+          )}
           {/* Stats section: Followers, Following, Posts */}
           <div className="flex justify-center gap-12 py-6 w-full">
             <div className="text-center">
@@ -143,4 +185,4 @@ export const ProfilePage: React.FC = () => {
       </div>
     </div>
   );
-} 
+}
