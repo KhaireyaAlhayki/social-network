@@ -87,10 +87,13 @@ func main() {
 	api.HandleFunc("/users", server.handleGetUsers).Methods("GET")
 	api.HandleFunc("/users/{id}", server.handleGetUser).Methods("GET")
 	api.HandleFunc("/users/{id}", authService.RequireAuth(server.handleUpdateUser)).Methods("PUT")
-	api.HandleFunc("/users/{id}/follow", server.handleFollowUser).Methods("POST")
-	api.HandleFunc("/users/{id}/follow", server.handleUnfollowUser).Methods("DELETE")
+	api.HandleFunc("/users/{id}/follow", authService.RequireAuth(server.handleFollowUser)).Methods("POST")
+	api.HandleFunc("/users/{id}/follow", authService.RequireAuth(server.handleUnfollowUser)).Methods("DELETE")
 	api.HandleFunc("/users/{id}/followers", server.handleGetFollowers).Methods("GET")
 	api.HandleFunc("/users/{id}/following", server.handleGetFollowing).Methods("GET")
+	api.HandleFunc("/users/{id}/follow-requests", authService.RequireAuth(server.handleGetPendingFollowRequests)).Methods("GET")
+	api.HandleFunc("/users/{id}/follow-requests/{followerId}/accept", authService.RequireAuth(server.handleAcceptFollowRequest)).Methods("POST")
+	api.HandleFunc("/users/{id}/follow-requests/{followerId}/decline", authService.RequireAuth(server.handleDeclineFollowRequest)).Methods("POST")
 	api.HandleFunc("/users/{id}/posts", server.handleGetUserPosts).Methods("GET")
 
 	// Post routes
@@ -489,11 +492,63 @@ func (s *Server) handleGetUserPosts(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get posts")
 		return
 	}
-
 	auth.WriteJSON(w, http.StatusOK, posts)
 }
 
-// Post handlers
+// GET /api/users/{id}/follow-requests
+func (s *Server) handleGetPendingFollowRequests(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	vars := mux.Vars(r)
+	userID := vars["id"]
+	if currentUser == nil || currentUser.ID != userID {
+		auth.WriteError(w, http.StatusForbidden, "Can only view your own follow requests")
+		return
+	}
+	requests, err := s.followerRepo.GetPendingRequests(userID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get pending requests")
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, requests)
+}
+
+// POST /api/users/{id}/follow-requests/{followerId}/accept
+func (s *Server) handleAcceptFollowRequest(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	vars := mux.Vars(r)
+	userID := vars["id"]
+	followerID := vars["followerId"]
+	if currentUser == nil || currentUser.ID != userID {
+		auth.WriteError(w, http.StatusForbidden, "Can only accept requests for your own profile")
+		return
+	}
+	err := s.followerRepo.AcceptFollowRequest(followerID, userID)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request accepted"})
+}
+
+// POST /api/users/{id}/follow-requests/{followerId}/decline
+func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	vars := mux.Vars(r)
+	userID := vars["id"]
+	followerID := vars["followerId"]
+	if currentUser == nil || currentUser.ID != userID {
+		auth.WriteError(w, http.StatusForbidden, "Can only decline requests for your own profile")
+		return
+	}
+	err := s.followerRepo.DeclineFollowRequest(followerID, userID)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request declined"})
+}
+
+
 func (s *Server) handleGetPosts(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {

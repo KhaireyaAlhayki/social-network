@@ -28,6 +28,7 @@ const getAvatarUrl = (avatarPath?: string | null) => {
 };
 
 import EditProfile from "./EditProfile";
+import FollowSection from "./FollowSection";
 
 export const ProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -140,21 +141,12 @@ export const ProfilePage: React.FC = () => {
               Edit Profile
             </button>
           )}
-          {/* Stats section: Followers, Following, Posts */}
-          <div className="flex justify-center gap-12 py-6 w-full">
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">0</div>
-              <div className="text-sm text-gray-500">Followers</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">0</div>
-              <div className="text-sm text-gray-500">Following</div>
-            </div>
-            <div className="text-center">
-              <div className="text-2xl font-bold text-gray-900">0</div>
-              <div className="text-sm text-gray-500">Posts</div>
-            </div>
-          </div>
+          {/* Follow/Unfollow/Pending section */}
+          <FollowSection
+            userId={profile.id}
+            isOwnProfile={isOwnProfile}
+            isPublic={profile.is_public}
+          />
         </div>
         {/* Details section */}
         <div className="px-8 py-6 space-y-4">

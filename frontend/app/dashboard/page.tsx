@@ -6,6 +6,7 @@ import api from '../../lib/axios';
 import toast from 'react-hot-toast';
 import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide-react';
 import { ProfilePage } from '../profile/page';
+import PeoplePage from './PeoplePage';
 
 interface User {
   id: string;
@@ -20,7 +21,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const [selectedPage, setSelectedPage] = useState<'home' | 'profile'>('home');
+  const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people'>('home');
 
   useEffect(() => {
     checkAuth();
@@ -141,13 +142,13 @@ export default function DashboardPage() {
               <Home className="h-5 w-5" />
               <span>Home</span>
             </button>
-            <a
-              href="/users"
-              className="flex items-center space-x-2 py-4 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+            <button
+              onClick={() => setSelectedPage('people')}
+              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'people' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
             >
               <Users className="h-5 w-5" />
               <span>People</span>
-            </a>
+            </button>
             <a
               href="/groups"
               className="flex items-center space-x-2 py-4 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
@@ -171,6 +172,8 @@ export default function DashboardPage() {
         <div className="px-4 py-6 sm:px-0">
           {selectedPage === 'profile' ? (
             <ProfilePage />
+          ) : selectedPage === 'people' ? (
+            <PeoplePage />
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left Sidebar */}
@@ -238,23 +241,7 @@ export default function DashboardPage() {
                       <p className="text-sm text-gray-500">2 hours ago</p>
                     </div>
                   </div>
-                  <p className="text-gray-900 mb-4">
-                    Just finished building this amazing social network! 🚀
-                  </p>
-                  <div className="flex items-center space-x-4 text-sm text-gray-500">
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>👍</span>
-                      <span>Like</span>
-                    </button>
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>💬</span>
-                      <span>Comment</span>
-                    </button>
-                    <button className="flex items-center space-x-1 hover:text-primary-600">
-                      <span>↗️</span>
-                      <span>Share</span>
-                    </button>
-                  </div>
+                  <p className="text-gray-800">Welcome to the social network! This is a sample post.</p>
                 </div>
               </div>
             </div>
@@ -263,4 +250,4 @@ export default function DashboardPage() {
       </main>
     </div>
   );
-} 
+}
