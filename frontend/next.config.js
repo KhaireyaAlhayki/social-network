@@ -9,6 +9,14 @@ const nextConfig = {
         source: '/api/:path*',
         destination: 'http://localhost:8080/api/:path*',
       },
+      {
+        source: '/posts',
+        destination: 'http://localhost:8080/api/posts',
+      },
+      {
+        source: '/posts/:path*',
+        destination: 'http://localhost:8080/api/posts/:path*',
+      },
     ];
   },
 };

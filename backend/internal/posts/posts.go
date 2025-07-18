@@ -94,6 +94,46 @@ func (r *Repository) GetByID(id string) (*Post, error) {
 	return post, nil
 }
 
+func (r *Repository) GetByIDForUser(id, userID string) (*Post, error) {
+	post := &Post{}
+	query := `
+		SELECT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM posts p
+		JOIN users u ON p.user_id = u.id
+		WHERE p.id = ?
+	`
+
+	user := &User{}
+	err := r.db.QueryRow(query, id).Scan(
+		&post.ID, &post.UserID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt, &post.UpdatedAt,
+		&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	post.User = user
+
+	// Privacy enforcement
+	if post.Privacy == "private" && post.UserID != userID {
+		allowed, err := r.IsUserAllowedForPost(post.ID, userID)
+		if err != nil || !allowed {
+			return nil, ErrPostNotFound
+		}
+	}
+
+	// Get comments
+	comments, err := r.GetCommentsByPostID(id)
+	if err != nil {
+		return nil, err
+	}
+	post.Comments = comments
+
+	return post, nil
+}
+
 func (r *Repository) GetFeedForUser(userID string) ([]*Post, error) {
 	query := `
 		SELECT DISTINCT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
@@ -105,11 +145,14 @@ func (r *Repository) GetFeedForUser(userID string) ([]*Post, error) {
 		          SELECT 1 FROM followers f 
 		          WHERE f.follower_id = ? AND f.following_id = p.user_id AND f.status = 'accepted'
 		      )) OR
+		      (p.privacy = 'private' AND EXISTS (
+		          SELECT 1 FROM post_privacy pp WHERE pp.post_id = p.id AND pp.follower_id = ?
+		      )) OR
 		      (p.user_id = ?)
 		ORDER BY p.created_at DESC
 	`
 
-	rows, err := r.db.Query(query, userID, userID)
+	rows, err := r.db.Query(query, userID, userID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -310,6 +353,74 @@ func (r *Repository) GetCommentsByPostID(postID string) ([]*Comment, error) {
 	}
 
 	return comments, nil
+}
+
+// Add after Repository struct
+func (r *Repository) SetPostAllowedFollowers(postID string, followerIDs []string) error {
+	tx, err := r.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmt, err := tx.Prepare("INSERT INTO post_privacy (post_id, follower_id) VALUES (?, ?)")
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	for _, fid := range followerIDs {
+		if _, err := stmt.Exec(postID, fid); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (r *Repository) IsUserAllowedForPost(postID, userID string) (bool, error) {
+	var count int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM post_privacy WHERE post_id = ? AND follower_id = ?", postID, userID).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// GetAll returns all posts in the database, regardless of privacy or user
+func (r *Repository) GetAll() ([]*Post, error) {
+	query := `
+		SELECT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM posts p
+		JOIN users u ON p.user_id = u.id
+		ORDER BY p.created_at DESC
+	`
+
+	rows, err := r.db.Query(query)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var posts []*Post
+	for rows.Next() {
+		post := &Post{}
+		user := &User{}
+
+		err := rows.Scan(
+			&post.ID, &post.UserID, &post.Content, &post.ImagePath, &post.Privacy, &post.CreatedAt, &post.UpdatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		post.User = user
+		posts = append(posts, post)
+	}
+
+	return posts, nil
 }
 
 // Error types

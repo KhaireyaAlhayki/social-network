@@ -98,7 +98,7 @@ func main() {
 
 	// Post routes
 	api.HandleFunc("/posts", server.handleGetPosts).Methods("GET")
-	api.HandleFunc("/posts", server.handleCreatePost).Methods("POST")
+	api.HandleFunc("/posts", authService.RequireAuth(server.handleCreatePost)).Methods("POST")
 	api.HandleFunc("/posts/{id}", server.handleGetPost).Methods("GET")
 	api.HandleFunc("/posts/{id}", server.handleUpdatePost).Methods("PUT")
 	api.HandleFunc("/posts/{id}", server.handleDeletePost).Methods("DELETE")
@@ -118,6 +118,7 @@ func main() {
 	api.HandleFunc("/notifications", server.handleGetNotifications).Methods("GET")
 	api.HandleFunc("/notifications/{id}/read", server.handleMarkNotificationRead).Methods("PUT")
 	api.HandleFunc("/notifications/read-all", server.handleMarkAllNotificationsRead).Methods("PUT")
+	api.HandleFunc("/all-posts", server.handleGetAllPosts).Methods("GET")
 
 	// WebSocket route
 	router.HandleFunc("/ws", server.handleWebSocket)
@@ -400,7 +401,6 @@ func (s *Server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	auth.WriteJSON(w, http.StatusOK, currentUser)
 }
 
-
 func (s *Server) handleFollowUser(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
@@ -548,7 +548,6 @@ func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Reque
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request declined"})
 }
 
-
 func (s *Server) handleGetPosts(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
@@ -572,25 +571,85 @@ func (s *Server) handleCreatePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Content string `json:"content"`
-		Privacy string `json:"privacy"`
-	}
+	contentType := r.Header.Get("Content-Type")
+	var content, privacy string
+	var allowedFollowers []string
+	var imagePath *string
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		err := r.ParseMultipartForm(20 << 20) // 20MB max
+		if err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid multipart form")
+			return
+		}
+		content = r.FormValue("content")
+		privacy = r.FormValue("privacy")
+		allowedFollowers = r.Form["allowed_followers"] // multi-select
+
+		file, handler, err := r.FormFile("image")
+		if err == nil && file != nil {
+			defer file.Close()
+			ext := strings.ToLower(filepath.Ext(handler.Filename))
+			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" {
+				auth.WriteError(w, http.StatusBadRequest, "Only JPEG, PNG, and GIF files are allowed")
+				return
+			}
+			uploadDir := "./static/uploads"
+			if err := os.MkdirAll(uploadDir, 0755); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to create upload directory")
+				return
+			}
+			filename := fmt.Sprintf("%d_%s", time.Now().UnixNano(), handler.Filename)
+			fpath := filepath.Join(uploadDir, filename)
+			dst, err := os.Create(fpath)
+			if err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save image")
+				return
+			}
+			defer dst.Close()
+			if _, err := io.Copy(dst, file); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to write image file")
+				return
+			}
+			relPath := "/static/uploads/" + filename
+			imagePath = &relPath
+		}
+	} else {
+		var req struct {
+			Content          string   `json:"content"`
+			Privacy          string   `json:"privacy"`
+			AllowedFollowers []string `json:"allowed_followers"`
+			ImagePath        *string  `json:"image_path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		content = req.Content
+		privacy = req.Privacy
+		allowedFollowers = req.AllowedFollowers
+		imagePath = req.ImagePath
 	}
 
 	post := &posts.Post{
-		UserID:  currentUser.ID,
-		Content: req.Content,
-		Privacy: req.Privacy,
+		UserID:    currentUser.ID,
+		Content:   content,
+		Privacy:   privacy,
+		ImagePath: imagePath,
 	}
 
 	if err := s.postRepo.Create(post); err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to create post")
 		return
+	}
+
+	// If private, store allowed followers
+	if privacy == "private" && len(allowedFollowers) > 0 {
+		err := s.postRepo.SetPostAllowedFollowers(post.ID, allowedFollowers)
+		if err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to set allowed followers")
+			return
+		}
 	}
 
 	auth.WriteJSON(w, http.StatusCreated, post)
@@ -600,7 +659,13 @@ func (s *Server) handleGetPost(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	postID := vars["id"]
 
-	post, err := s.postRepo.GetByID(postID)
+	currentUser := auth.GetUserFromContext(r)
+	userID := ""
+	if currentUser != nil {
+		userID = currentUser.ID
+	}
+
+	post, err := s.postRepo.GetByIDForUser(postID, userID)
 	if err != nil {
 		auth.WriteError(w, http.StatusNotFound, "Post not found")
 		return
@@ -690,19 +755,63 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	postID := vars["id"]
 
-	var req struct {
-		Content string `json:"content"`
-	}
+	contentType := r.Header.Get("Content-Type")
+	var content string
+	var imagePath *string
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		err := r.ParseMultipartForm(10 << 20)
+		if err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid multipart form")
+			return
+		}
+		content = r.FormValue("content")
+		file, handler, err := r.FormFile("image")
+		if err == nil && file != nil {
+			defer file.Close()
+			ext := strings.ToLower(filepath.Ext(handler.Filename))
+			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" {
+				auth.WriteError(w, http.StatusBadRequest, "Only JPEG, PNG, and GIF files are allowed")
+				return
+			}
+			uploadDir := "./static/uploads"
+			if err := os.MkdirAll(uploadDir, 0755); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to create upload directory")
+				return
+			}
+			filename := fmt.Sprintf("%d_%s", time.Now().UnixNano(), handler.Filename)
+			fpath := filepath.Join(uploadDir, filename)
+			dst, err := os.Create(fpath)
+			if err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save image")
+				return
+			}
+			defer dst.Close()
+			if _, err := io.Copy(dst, file); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to write image file")
+				return
+			}
+			relPath := "/static/uploads/" + filename
+			imagePath = &relPath
+		}
+	} else {
+		var req struct {
+			Content   string  `json:"content"`
+			ImagePath *string `json:"image_path"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		content = req.Content
+		imagePath = req.ImagePath
 	}
 
 	comment := &posts.Comment{
-		PostID:  postID,
-		UserID:  currentUser.ID,
-		Content: req.Content,
+		PostID:    postID,
+		UserID:    currentUser.ID,
+		Content:   content,
+		ImagePath: imagePath,
 	}
 
 	if err := s.postRepo.CreateComment(comment); err != nil {
@@ -1110,4 +1219,14 @@ func (s *Server) handleRegistrationAvatarUpload(w http.ResponseWriter, r *http.R
 	}
 
 	auth.WriteJSON(w, http.StatusOK, response)
+}
+
+func (s *Server) handleGetAllPosts(w http.ResponseWriter, r *http.Request) {
+	posts, err := s.postRepo.GetAll()
+	if err != nil {
+		http.Error(w, "Failed to get all posts", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(posts)
 }

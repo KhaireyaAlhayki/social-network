@@ -1,0 +1,2 @@
+-- SQLite does not support DROP COLUMN directly; would require table recreation.
+-- For simplicity, leave this empty or document manual rollback. 

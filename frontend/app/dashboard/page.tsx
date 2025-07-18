@@ -7,6 +7,7 @@ import toast from 'react-hot-toast';
 import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide-react';
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
+import React, { useRef } from 'react';
 
 interface User {
   id: string;
@@ -22,10 +23,43 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people'>('home');
+  const [postContent, setPostContent] = useState('');
+  const [postImage, setPostImage] = useState<File | null>(null);
+  const [privacy, setPrivacy] = useState<'public' | 'almost_private' | 'private'>('public');
+  const [followers, setFollowers] = useState<User[]>([]);
+  const [allowedFollowers, setAllowedFollowers] = useState<string[]>([]);
+  const [fetchingFollowers, setFetchingFollowers] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [posts, setPosts] = useState<any[]>([]);
+  const [feedLoading, setFeedLoading] = useState(true);
+
+
+  const fetchPosts = async () => {
+    setFeedLoading(true);
+    try {
+      const res = await api.get('/api/all-posts', { withCredentials: true });
+      setPosts(res.data);
+    } catch {
+      setPosts([]);
+    } finally {
+      setFeedLoading(false);
+    }
+  };
 
   useEffect(() => {
     checkAuth();
+    fetchPosts();
   }, []);
+
+  useEffect(() => {
+    if (privacy === 'private' && user) {
+      setFetchingFollowers(true);
+      api.get(`/api/users/${user.id}/followers`).then(res => {
+        setFollowers(res.data);
+      }).catch(() => setFollowers([])).finally(() => setFetchingFollowers(false));
+    }
+  }, [privacy, user]);
 
   const checkAuth = async () => {
     try {
@@ -47,6 +81,58 @@ export default function DashboardPage() {
       toast.success('Logged out successfully');
     } catch (error) {
       toast.error('Failed to logout');
+    }
+  };
+
+  const handlePostSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSubmitting(true);
+
+    // Create optimistic post
+    const optimisticId = 'temp-' + Date.now();
+    const now = new Date();
+    const optimisticPost = {
+      id: optimisticId,
+      user_id: user!.id,
+      content: postContent,
+      image_path: postImage ? URL.createObjectURL(postImage) : null, // Show preview for optimistic
+      privacy,
+      created_at: now.toISOString(),
+      updated_at: now.toISOString(),
+      user: {
+        id: user!.id,
+        first_name: user!.first_name,
+        last_name: user!.last_name,
+        avatar_path: user!.avatar_path,
+      },
+    };
+    setPosts(prev => [optimisticPost, ...prev]);
+
+    try {
+      const formData = new FormData();
+      formData.append('content', postContent);
+      formData.append('privacy', privacy);
+      if (postImage) formData.append('image', postImage);
+      if (privacy === 'private') {
+        allowedFollowers.forEach(fid => formData.append('allowed_followers', fid));
+      }
+      await api.post('/api/posts', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+        withCredentials: true, // Ensure cookies/session are sent
+      });
+      toast.success('Post created!');
+      setPostContent('');
+      setPostImage(null);
+      setPrivacy('public');
+      setAllowedFollowers([]);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      fetchPosts(); // Refresh feed with real data
+    } catch (err: any) {
+      // Remove optimistic post
+      setPosts(prev => prev.filter(p => p.id !== optimisticId));
+      toast.error(err.response?.data?.error || 'Failed to create post');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -196,53 +282,154 @@ export default function DashboardPage() {
               {/* Main Feed */}
               <div className="lg:col-span-2">
                 <div className="card p-6 mb-6">
-                  <div className="flex items-center space-x-3 mb-4">
-                    {user.avatar_path ? (
-                      <img
-                        src={getAvatarUrl(user.avatar_path)}
-                        alt={`${user.first_name} ${user.last_name}`}
-                        className="h-10 w-10 rounded-full"
-                      />
-                    ) : (
-                      <div className="h-10 w-10 rounded-full bg-primary-600 flex items-center justify-center">
-                        <User className="h-5 w-5 text-white" />
+                  <form onSubmit={handlePostSubmit} encType="multipart/form-data">
+                    <div className="flex items-center space-x-3 mb-4">
+                      {user.avatar_path ? (
+                        <img
+                          src={getAvatarUrl(user.avatar_path)}
+                          alt={`${user.first_name} ${user.last_name}`}
+                          className="h-10 w-10 rounded-full"
+                        />
+                      ) : (
+                        <div className="h-10 w-10 rounded-full bg-primary-600 flex items-center justify-center">
+                          <User className="h-5 w-5 text-white" />
+                        </div>
+                      )}
+                      <div className="flex-1">
+                        <label htmlFor="post-content" className="sr-only">Post Content</label>
+                        <textarea
+                          id="post-content"
+                          placeholder="What's on your mind?"
+                          className="input resize-none w-full"
+                          rows={3}
+                          value={postContent}
+                          onChange={e => setPostContent(e.target.value)}
+                          // Remove required so image-only posts are allowed
+                        />
+                      </div>
+                    </div>
+                    <div className="flex flex-col md:flex-row md:items-center md:space-x-4 mb-3">
+                      <div className="flex items-center space-x-2 mb-2 md:mb-0">
+                        <label htmlFor="post-image" className="text-sm font-medium">Add Photo or GIF:</label>
+                        <input
+                          id="post-image"
+                          type="file"
+                          accept="image/*,image/gif"
+                          ref={fileInputRef}
+                          onChange={e => {
+                            if (e.target.files && e.target.files[0]) {
+                              setPostImage(e.target.files[0]);
+                            } else {
+                              setPostImage(null);
+                            }
+                          }}
+                        />
+                        {postImage && (
+                          <>
+                            <span className="text-xs text-gray-500">{postImage.name}</span>
+                            <button
+                              type="button"
+                              className="ml-2 px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200"
+                              onClick={() => {
+                                setPostImage(null);
+                                if (fileInputRef.current) fileInputRef.current.value = '';
+                              }}
+                            >
+                              Remove
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      <div className="flex items-center space-x-2">
+                        <label htmlFor="privacy-select" className="text-sm font-medium">Privacy:</label>
+                        <select
+                          id="privacy-select"
+                          className="input"
+                          value={privacy}
+                          onChange={e => setPrivacy(e.target.value as any)}
+                        >
+                          <option value="public">Public</option>
+                          <option value="almost_private">Almost Private (Followers)</option>
+                          <option value="private">Private (Selected Followers)</option>
+                        </select>
+                      </div>
+                      {privacy === 'private' && (
+                        <div className="flex flex-col md:flex-row md:items-center md:space-x-2 mt-2 md:mt-0">
+                          <label htmlFor="allowed-followers-select" className="text-sm font-medium mr-2">Allowed Followers:</label>
+                          {fetchingFollowers ? (
+                            <span className="text-xs text-gray-500">Loading followers...</span>
+                          ) : (
+                            <select
+                              id="allowed-followers-select"
+                              multiple
+                              className="input"
+                              value={allowedFollowers}
+                              onChange={e => {
+                                const options = Array.from(e.target.selectedOptions).map(o => o.value);
+                                setAllowedFollowers(options);
+                              }}
+                              title="Select allowed followers"
+                            >
+                              {followers.map(f => (
+                                <option key={f.id} value={f.id}>
+                                  {f.first_name} {f.last_name}
+                                </option>
+                              ))}
+                            </select>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                    {/* Image preview */}
+                    {postImage && (
+                      <div className="mb-3">
+                        <img
+                          src={URL.createObjectURL(postImage)}
+                          alt="Preview"
+                          className="max-w-xs max-h-60 rounded border"
+                        />
                       </div>
                     )}
-                    <div className="flex-1">
-                      <textarea
-                        placeholder="What's on your mind?"
-                        className="input resize-none"
-                        rows={3}
-                      />
-                    </div>
-                  </div>
-                  <div className="flex justify-between items-center">
-                    <div className="flex space-x-2">
-                      <button className="btn btn-outline text-sm">
-                        Add Photo
-                      </button>
-                      <button className="btn btn-outline text-sm">
-                        Add GIF
+                    <div className="flex justify-end">
+                      <button
+                        type="submit"
+                        className="btn btn-primary"
+                        disabled={submitting || (!postContent && !postImage)} // Disable if both are empty
+                      >
+                        {submitting ? 'Posting...' : 'Post'}
                       </button>
                     </div>
-                    <button className="btn btn-primary">
-                      Post
-                    </button>
-                  </div>
+                  </form>
                 </div>
                 {/* Posts Feed */}
-                <div className="card p-6">
-                  <div className="flex items-center space-x-3 mb-4">
-                    <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center">
-                      <User className="h-5 w-5 text-gray-600" />
+                {feedLoading ? (
+                  <div className="text-center text-gray-500">Loading posts...</div>
+                ) : posts.length === 0 ? (
+                  <div className="text-center text-gray-500">No posts yet.</div>
+                ) : (
+                  posts.map(post => (
+                    <div key={post.id} className="card p-6 mb-4">
+                      <div className="flex items-center space-x-3 mb-4">
+                        <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                          {post.user && post.user.avatar_path ? (
+                            <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
+                          ) : (
+                            <User className="h-5 w-5 text-gray-600" />
+                          )}
+                        </div>
+                        <div>
+                          <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
+                          <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
+                        </div>
+                      </div>
+                      <p className="text-gray-800 mb-2">{post.content}</p>
+                      {post.image_path && (
+                        <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
+                      )}
+                      <div className="text-xs text-gray-400">Privacy: {post.privacy}</div>
                     </div>
-                    <div>
-                      <h4 className="font-medium text-gray-900">John Doe</h4>
-                      <p className="text-sm text-gray-500">2 hours ago</p>
-                    </div>
-                  </div>
-                  <p className="text-gray-800">Welcome to the social network! This is a sample post.</p>
-                </div>
+                  ))
+                )}
               </div>
             </div>
           )}
