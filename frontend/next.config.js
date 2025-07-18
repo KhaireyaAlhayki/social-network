@@ -9,14 +9,11 @@ const nextConfig = {
         source: '/api/:path*',
         destination: 'http://localhost:8080/api/:path*',
       },
-      {
-        source: '/posts',
-        destination: 'http://localhost:8080/api/posts',
-      },
-      {
-        source: '/posts/:path*',
-        destination: 'http://localhost:8080/api/posts/:path*',
-      },
+      // Optionally, add this if you want static files from backend
+      // {
+      //   source: '/static/:path*',
+      //   destination: 'http://localhost:8080/static/:path*',
+      // },
     ];
   },
 };

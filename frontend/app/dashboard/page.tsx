@@ -8,6 +8,7 @@ import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
 import React, { useRef } from 'react';
+import Link from 'next/link';
 
 interface User {
   id: string;
@@ -409,24 +410,32 @@ export default function DashboardPage() {
                 ) : (
                   posts.map(post => (
                     <div key={post.id} className="card p-6 mb-4">
-                      <div className="flex items-center space-x-3 mb-4">
-                        <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
-                          {post.user && post.user.avatar_path ? (
-                            <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
-                          ) : (
-                            <User className="h-5 w-5 text-gray-600" />
-                          )}
+                      <Link href={`/posts/${post.id}`} className="block cursor-pointer" style={{ textDecoration: 'none', color: 'inherit' }}>
+                        <div className="flex items-center space-x-3 mb-4">
+                          <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                            {post.user && post.user.avatar_path ? (
+                              <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
+                            ) : (
+                              <User className="h-5 w-5 text-gray-600" />
+                            )}
+                          </div>
+                          <div>
+                            <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
+                            <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
+                          </div>
                         </div>
-                        <div>
-                          <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
-                          <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
-                        </div>
+                        <p className="text-gray-800 mb-2">{post.content}</p>
+                        {post.image_path && (
+                          <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
+                        )}
+                        <div className="text-xs text-gray-400">Privacy: {post.privacy}</div>
+                      </Link>
+                      <div className="flex justify-end mt-2">
+                        <Link href={`/posts/${post.id}`} className="flex items-center space-x-1 text-blue-500 hover:underline">
+                          <MessageCircle className="h-5 w-5" />
+                          <span>Comment</span>
+                        </Link>
                       </div>
-                      <p className="text-gray-800 mb-2">{post.content}</p>
-                      {post.image_path && (
-                        <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
-                      )}
-                      <div className="text-xs text-gray-400">Privacy: {post.privacy}</div>
                     </div>
                   ))
                 )}
