@@ -405,7 +405,7 @@ export default function DashboardPage() {
                 {/* Posts Feed */}
                 {feedLoading ? (
                   <div className="text-center text-gray-500">Loading posts...</div>
-                ) : posts.length === 0 ? (
+                ) : !posts || posts.length === 0 ? (
                   <div className="text-center text-gray-500">No posts yet.</div>
                 ) : (
                   posts.map(post => (
