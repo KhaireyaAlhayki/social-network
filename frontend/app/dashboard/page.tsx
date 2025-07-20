@@ -38,8 +38,8 @@ export default function DashboardPage() {
 
   const fetchPosts = async () => {
     setFeedLoading(true);
-    try {
-      const res = await api.get('/api/all-posts', { withCredentials: true });
+    try { // TODO: add pagination api/all-posts
+      const res = await api.get('/api/posts', { withCredentials: true });
       setPosts(res.data);
     } catch {
       setPosts([]);
@@ -107,7 +107,7 @@ export default function DashboardPage() {
         avatar_path: user!.avatar_path,
       },
     };
-    setPosts(prev => [optimisticPost, ...prev]);
+    setPosts(prev => [optimisticPost, ...((prev ?? []))]);
 
     try {
       const formData = new FormData();
@@ -130,7 +130,7 @@ export default function DashboardPage() {
       fetchPosts(); // Refresh feed with real data
     } catch (err: any) {
       // Remove optimistic post
-      setPosts(prev => prev.filter(p => p.id !== optimisticId));
+      setPosts(prev => (prev ?? []).filter(p => p.id !== optimisticId));
       toast.error(err.response?.data?.error || 'Failed to create post');
     } finally {
       setSubmitting(false);
@@ -405,10 +405,10 @@ export default function DashboardPage() {
                 {/* Posts Feed */}
                 {feedLoading ? (
                   <div className="text-center text-gray-500">Loading posts...</div>
-                ) : posts.length === 0 ? (
+                ) : (posts ?? []).length === 0 ? (
                   <div className="text-center text-gray-500">No posts yet.</div>
                 ) : (
-                  posts.map(post => (
+                  (posts ?? []).map(post => (
                     <div key={post.id} className="card p-6 mb-4">
                       <Link href={`/posts/${post.id}`} className="block cursor-pointer" style={{ textDecoration: 'none', color: 'inherit' }}>
                         <div className="flex items-center space-x-3 mb-4">

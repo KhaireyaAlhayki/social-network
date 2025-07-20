@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '../../../lib/axios';
 import { User, MessageCircle, Home } from 'lucide-react';
+import toast from 'react-hot-toast';
 
 export default function PostPage({ params }: { params: { id: string } }) {
   const postId = params.id;
@@ -64,13 +65,14 @@ export default function PostPage({ params }: { params: { id: string } }) {
         headers: { 'Content-Type': 'multipart/form-data' },
         withCredentials: true,
       });
+      toast.success('Comment posted successfully!');
       setCommentContent('');
       setCommentImage(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
       fetchPost();
       fetchComments();
-    } catch {
-      // handle error
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Failed to post comment');
     } finally {
       setSubmitting(false);
     }

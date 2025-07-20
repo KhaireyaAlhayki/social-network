@@ -549,18 +549,12 @@ func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *Server) handleGetPosts(w http.ResponseWriter, r *http.Request) {
-	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
-		return
-	}
-
-	posts, err := s.postRepo.GetFeedForUser(currentUser.ID)
+	// Public endpoint: return all posts
+	posts, err := s.postRepo.GetAll()
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get posts")
 		return
 	}
-
 	auth.WriteJSON(w, http.StatusOK, posts)
 }
 
@@ -746,10 +740,16 @@ func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
+	// Allow unauthenticated access for comments
 	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
-		return
+	userID := ""
+
+	if currentUser != nil {
+		userID = currentUser.ID
+	} else {
+		// For anonymous comments, create a guest user or use a system approach
+		// Generate a temporary guest user ID for this comment
+		userID = "guest_" + fmt.Sprintf("%d", time.Now().UnixNano())
 	}
 
 	vars := mux.Vars(r)
@@ -809,7 +809,7 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 
 	comment := &posts.Comment{
 		PostID:    postID,
-		UserID:    currentUser.ID,
+		UserID:    userID,
 		Content:   content,
 		ImagePath: imagePath,
 	}
