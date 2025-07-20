@@ -284,6 +284,25 @@ func (r *Repository) IsUserPublic(userID string) (bool, error) {
 	return isPublic, nil
 }
 
+// GetRelationshipStatus returns the relationship status between two users
+func (r *Repository) GetRelationshipStatus(followerID, followingID string) (string, error) {
+	query := `
+		SELECT status FROM followers 
+		WHERE follower_id = ? AND following_id = ?
+	`
+
+	var status string
+	err := r.db.QueryRow(query, followerID, followingID).Scan(&status)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "none", nil // No relationship exists
+		}
+		return "", err
+	}
+
+	return status, nil
+}
+
 // Error types
 var (
 	ErrAlreadyFollowing      = &FollowerError{Message: "Already following this user"}
