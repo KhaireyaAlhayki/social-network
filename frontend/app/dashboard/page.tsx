@@ -27,7 +27,7 @@ export default function DashboardPage() {
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
   const [privacy, setPrivacy] = useState<'public' | 'almost_private' | 'private'>('public');
-  const [followers, setFollowers] = useState<User[]>([]);
+  const [followers, setFollowers] = useState<any[]>([]);
   const [allowedFollowers, setAllowedFollowers] = useState<string[]>([]);
   const [fetchingFollowers, setFetchingFollowers] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -57,7 +57,7 @@ export default function DashboardPage() {
     if (privacy === 'private' && user) {
       setFetchingFollowers(true);
       api.get(`/api/users/${user.id}/followers`).then(res => {
-        setFollowers(res.data);
+        setFollowers(Array.isArray(res.data) ? res.data : []);
       }).catch(() => setFollowers([])).finally(() => setFetchingFollowers(false));
     }
   }, [privacy, user]);
@@ -282,35 +282,35 @@ export default function DashboardPage() {
               </div>
               {/* Main Feed */}
               <div className="lg:col-span-2">
-                <div className="card p-6 mb-6">
-                  <form onSubmit={handlePostSubmit} encType="multipart/form-data">
-                    <div className="flex items-center space-x-3 mb-4">
-                      {user.avatar_path ? (
-                        <img
-                          src={getAvatarUrl(user.avatar_path)}
-                          alt={`${user.first_name} ${user.last_name}`}
-                          className="h-10 w-10 rounded-full"
-                        />
-                      ) : (
-                        <div className="h-10 w-10 rounded-full bg-primary-600 flex items-center justify-center">
-                          <User className="h-5 w-5 text-white" />
-                        </div>
-                      )}
-                      <div className="flex-1">
-                        <label htmlFor="post-content" className="sr-only">Post Content</label>
-                        <textarea
-                          id="post-content"
-                          placeholder="What's on your mind?"
-                          className="input resize-none w-full"
-                          rows={3}
-                          value={postContent}
-                          onChange={e => setPostContent(e.target.value)}
-                          // Remove required so image-only posts are allowed
-                        />
+                <div className="bg-white rounded-xl shadow-md p-6 mb-8 border border-gray-100 max-w-2xl mx-auto">
+                  <div className="flex items-center mb-4">
+                    {user.avatar_path ? (
+                      <img
+                        src={getAvatarUrl(user.avatar_path)}
+                        alt={`${user.first_name} ${user.last_name}`}
+                        className="h-12 w-12 rounded-full object-cover border mr-3"
+                      />
+                    ) : (
+                      <div className="h-12 w-12 rounded-full bg-primary-600 flex items-center justify-center mr-3">
+                        <User className="h-6 w-6 text-white" />
                       </div>
+                    )}
+                    <div>
+                      <div className="font-semibold text-gray-900">{user.first_name} {user.last_name}</div>
+                      <div className="text-xs text-gray-500">Share your thoughts with your followers</div>
                     </div>
-                    <div className="flex flex-col md:flex-row md:items-center md:space-x-4 mb-3">
-                      <div className="flex items-center space-x-2 mb-2 md:mb-0">
+                  </div>
+                  <form onSubmit={handlePostSubmit} encType="multipart/form-data">
+                    <textarea
+                      id="post-content"
+                      placeholder="What's on your mind?"
+                      className="input resize-none w-full rounded-lg border border-gray-200 focus:border-primary-400 focus:ring-2 focus:ring-primary-100 p-3 mb-3 text-gray-900 min-h-[80px]"
+                      rows={3}
+                      value={postContent}
+                      onChange={e => setPostContent(e.target.value)}
+                    />
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-4 mb-3 gap-2">
+                      <div className="flex items-center space-x-2">
                         <label htmlFor="post-image" className="text-sm font-medium">Add Photo or GIF:</label>
                         <input
                           id="post-image"
@@ -324,13 +324,14 @@ export default function DashboardPage() {
                               setPostImage(null);
                             }
                           }}
+                          className="block text-xs"
                         />
                         {postImage && (
                           <>
                             <span className="text-xs text-gray-500">{postImage.name}</span>
                             <button
                               type="button"
-                              className="ml-2 px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200"
+                              className="ml-2 px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200 text-xs"
                               onClick={() => {
                                 setPostImage(null);
                                 if (fileInputRef.current) fileInputRef.current.value = '';
@@ -345,25 +346,65 @@ export default function DashboardPage() {
                         <label htmlFor="privacy-select" className="text-sm font-medium">Privacy:</label>
                         <select
                           id="privacy-select"
-                          className="input"
+                          className="input rounded border border-gray-200 text-sm"
                           value={privacy}
                           onChange={e => setPrivacy(e.target.value as any)}
                         >
-                          <option value="public">Public</option>
-                          <option value="almost_private">Almost Private (Followers)</option>
-                          <option value="private">Private (Selected Followers)</option>
+                          <option value="public">🌍 Public</option>
+                          <option value="almost_private">👥 Almost Private (Followers)</option>
+                          <option value="private">🔒 Private (Selected Followers)</option>
                         </select>
                       </div>
-                      {privacy === 'private' && (
-                        <div className="flex flex-col md:flex-row md:items-center md:space-x-2 mt-2 md:mt-0">
-                          <label htmlFor="allowed-followers-select" className="text-sm font-medium mr-2">Allowed Followers:</label>
-                          {fetchingFollowers ? (
-                            <span className="text-xs text-gray-500">Loading followers...</span>
-                          ) : (
+                    </div>
+                    {privacy === 'private' && (
+                      <div className="flex flex-col sm:flex-row sm:items-center sm:space-x-2 mt-2 mb-3 w-full">
+                        <label htmlFor="allowed-followers-select" className="text-sm font-medium mr-2">Allowed Followers:</label>
+                        {fetchingFollowers ? (
+                          <span className="text-xs text-gray-500">Loading followers...</span>
+                        ) : (Array.isArray(followers) && followers.length === 0) ? (
+                          <div className="flex flex-col space-y-1">
+                            <span className="text-xs text-red-500">You have no followers. Follow some people to use this privacy option.</span>
+                            <button
+                              type="button"
+                              onClick={() => setSelectedPage('people')}
+                              className="text-xs text-blue-600 hover:underline mt-1 w-fit"
+                            >
+                              Find People to Follow
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex-1">
+                            {/* Show selected followers as tags/chips */}
+                            {allowedFollowers.length > 0 && (
+                              <div className="flex flex-wrap gap-2 mb-2">
+                                {allowedFollowers.map(fid => {
+                                  const f = followers.find(u => (u.follower?.id || u.id) === fid);
+                                  return f && f.follower ? (
+                                    <span
+                                      key={fid}
+                                      className="bg-blue-100 text-blue-800 px-2 py-1 rounded-full text-xs font-medium flex items-center cursor-pointer hover:bg-blue-200 transition"
+                                    >
+                                      {f.follower.first_name} {f.follower.last_name}
+                                      <button
+                                        type="button"
+                                        className="ml-1 text-blue-600 hover:text-red-500 focus:outline-none"
+                                        aria-label={`Remove ${f.follower.first_name} ${f.follower.last_name}`}
+                                        onClick={e => {
+                                          e.stopPropagation();
+                                          setAllowedFollowers(allowedFollowers.filter(id => id !== fid));
+                                        }}
+                                      >
+                                        ×
+                                      </button>
+                                    </span>
+                                  ) : null;
+                                })}
+                              </div>
+                            )}
                             <select
                               id="allowed-followers-select"
                               multiple
-                              className="input"
+                              className="input rounded border border-gray-200 text-sm w-full min-h-[80px]"
                               value={allowedFollowers}
                               onChange={e => {
                                 const options = Array.from(e.target.selectedOptions).map(o => o.value);
@@ -372,16 +413,17 @@ export default function DashboardPage() {
                               title="Select allowed followers"
                             >
                               {followers.map(f => (
-                                <option key={f.id} value={f.id}>
-                                  {f.first_name} {f.last_name}
-                                </option>
+                                f.follower ? (
+                                  <option key={f.follower.id} value={f.follower.id}>
+                                    {f.follower.first_name} {f.follower.last_name}
+                                  </option>
+                                ) : null
                               ))}
                             </select>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                    {/* Image preview */}
+                          </div>
+                        )}
+                      </div>
+                    )}
                     {postImage && (
                       <div className="mb-3">
                         <img
@@ -391,11 +433,11 @@ export default function DashboardPage() {
                         />
                       </div>
                     )}
-                    <div className="flex justify-end">
+                    <div className="flex justify-end mt-4">
                       <button
                         type="submit"
-                        className="btn btn-primary"
-                        disabled={submitting || (!postContent && !postImage)} // Disable if both are empty
+                        className="px-6 py-2 bg-primary-600 text-white rounded-lg shadow hover:bg-primary-700 transition-colors duration-150 font-semibold text-base disabled:opacity-50"
+                        disabled={submitting || (!postContent && !postImage)}
                       >
                         {submitting ? 'Posting...' : 'Post'}
                       </button>
