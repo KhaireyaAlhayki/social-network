@@ -94,7 +94,6 @@ func main() {
 	api.HandleFunc("/users/{id}/follow-requests", authService.RequireAuth(server.handleGetPendingFollowRequests)).Methods("GET")
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/accept", authService.RequireAuth(server.handleAcceptFollowRequest)).Methods("POST")
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/decline", authService.RequireAuth(server.handleDeclineFollowRequest)).Methods("POST")
-	api.HandleFunc("/users/{id}/relationship", authService.RequireAuth(server.handleGetRelationshipStatus)).Methods("GET")
 	api.HandleFunc("/users/{id}/posts", server.handleGetUserPosts).Methods("GET")
 
 	// Post routes
@@ -547,25 +546,6 @@ func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request declined"})
-}
-
-func (s *Server) handleGetRelationshipStatus(w http.ResponseWriter, r *http.Request) {
-	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
-		return
-	}
-
-	vars := mux.Vars(r)
-	targetUserID := vars["id"]
-
-	relationship, err := s.followerRepo.GetRelationshipStatus(currentUser.ID, targetUserID)
-	if err != nil {
-		auth.WriteError(w, http.StatusInternalServerError, "Failed to get relationship status")
-		return
-	}
-
-	auth.WriteJSON(w, http.StatusOK, relationship)
 }
 
 func (s *Server) handleGetPosts(w http.ResponseWriter, r *http.Request) {
