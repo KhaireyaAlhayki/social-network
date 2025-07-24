@@ -18,6 +18,7 @@ import (
 	"social-network/internal/posts"
 	"social-network/internal/users"
 	"social-network/pkg/db/sqlite"
+	"social-network/internal/messages"
 	"social-network/pkg/websocket"
 
 	"github.com/gorilla/mux"
@@ -48,12 +49,13 @@ func main() {
 	postRepo := posts.NewRepository(db.DB)
 	groupRepo := groups.NewRepository(db.DB)
 	notifRepo := notifications.NewRepository(db.DB)
+	messageRepo := messages.NewRepository(db.DB)
 
 	// Initialize auth service
 	authService := auth.NewService("your-secret-key-here", userRepo)
 
 	// Initialize WebSocket hub
-	wsHub := websocket.NewHub()
+	wsHub := websocket.NewHub(messageRepo, followerRepo, groupRepo)
 	go wsHub.Run()
 
 	// Initialize server
@@ -94,15 +96,16 @@ func main() {
 	api.HandleFunc("/users/{id}/follow-requests", authService.RequireAuth(server.handleGetPendingFollowRequests)).Methods("GET")
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/accept", authService.RequireAuth(server.handleAcceptFollowRequest)).Methods("POST")
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/decline", authService.RequireAuth(server.handleDeclineFollowRequest)).Methods("POST")
+	api.HandleFunc("/users/{id}/relationship", authService.RequireAuth(server.handleGetRelationshipStatus)).Methods("GET")
 	api.HandleFunc("/users/{id}/posts", server.handleGetUserPosts).Methods("GET")
 
 	// Post routes
-	api.HandleFunc("/posts", server.handleGetPosts).Methods("GET")
+	api.HandleFunc("/posts", authService.RequireAuth(server.handleGetPosts)).Methods("GET")
 	api.HandleFunc("/posts", authService.RequireAuth(server.handleCreatePost)).Methods("POST")
 	api.HandleFunc("/posts/{id}", server.handleGetPost).Methods("GET")
 	api.HandleFunc("/posts/{id}", server.handleUpdatePost).Methods("PUT")
 	api.HandleFunc("/posts/{id}", server.handleDeletePost).Methods("DELETE")
-	api.HandleFunc("/posts/{id}/comments", server.handleCreateComment).Methods("POST")
+	api.HandleFunc("/posts/{id}/comments", authService.RequireAuth(server.handleCreateComment)).Methods("POST")
 
 	// Group routes
 	api.HandleFunc("/groups", server.handleGetGroups).Methods("GET")
@@ -115,17 +118,18 @@ func main() {
 	api.HandleFunc("/groups/{id}/events/{eventId}/respond", server.handleEventResponse).Methods("POST")
 
 	// Notification routes
-	api.HandleFunc("/notifications", server.handleGetNotifications).Methods("GET")
-	api.HandleFunc("/notifications/{id}/read", server.handleMarkNotificationRead).Methods("PUT")
-	api.HandleFunc("/notifications/read-all", server.handleMarkAllNotificationsRead).Methods("PUT")
+	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
+	api.HandleFunc("/notifications/{id}/read", authService.RequireAuth(server.handleMarkNotificationRead)).Methods("PUT")
+	api.HandleFunc("/notifications/read-all", authService.RequireAuth(server.handleMarkAllNotificationsRead)).Methods("PUT")
 	api.HandleFunc("/all-posts", server.handleGetAllPosts).Methods("GET")
 
 	// WebSocket route
 	router.HandleFunc("/ws", server.handleWebSocket)
+	api.HandleFunc("/follows/isFollowing", server.handleIsFollowing).Methods("GET")
+	api.HandleFunc("/messages/history", server.handleGetMessages).Methods("GET")
 
 	// File upload route
-	api.HandleFunc("/upload", server.handleFileUpload).Methods("POST")
-	// Registration avatar upload route (no auth required)
+	api.HandleFunc("/upload", authService.RequireAuth(server.handleFileUpload)).Methods("POST")
 	api.HandleFunc("/auth/upload-avatar", server.handleRegistrationAvatarUpload).Methods("POST")
 
 	// Serve static files
@@ -548,9 +552,43 @@ func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Reque
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request declined"})
 }
 
+func (s *Server) handleGetRelationshipStatus(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	targetUserID := vars["id"]
+
+	relationship, err := s.followerRepo.GetRelationshipStatus(currentUser.ID, targetUserID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get relationship status")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, relationship)
+}
 func (s *Server) handleGetPosts(w http.ResponseWriter, r *http.Request) {
-	// Public endpoint: return all posts
-	posts, err := s.postRepo.GetAll()
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	//! Log user information to terminal
+	// log.Printf("=== USER INFO ===")
+	// log.Printf("User ID: %s", currentUser.ID)
+	// log.Printf("Name: %s %s", currentUser.FirstName, currentUser.LastName)
+	// log.Printf("Email: %s", currentUser.Email)
+	// log.Printf("Avatar: %v", currentUser.AvatarPath)
+	// log.Printf("Is Public: %v", currentUser.IsPublic)
+	// log.Printf("Created At: %v", currentUser.CreatedAt)
+	// log.Printf("Updated At: %v", currentUser.UpdatedAt)
+	// log.Printf("==================")
+
+	posts, err := s.postRepo.GetFeedForUser(currentUser.ID)
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get posts")
 		return
@@ -740,20 +778,19 @@ func (s *Server) handleDeletePost(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
-	// Allow unauthenticated access for comments
+	// Require authentication for comments (same as posts)
 	currentUser := auth.GetUserFromContext(r)
-	userID := ""
-
-	if currentUser != nil {
-		userID = currentUser.ID
-	} else {
-		// For anonymous comments, create a guest user or use a system approach
-		// Generate a temporary guest user ID for this comment
-		userID = "guest_" + fmt.Sprintf("%d", time.Now().UnixNano())
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
 	}
+
+	// Debug log
+	log.Printf("Creating comment for user: %s (%s %s)", currentUser.ID, currentUser.FirstName, currentUser.LastName)
 
 	vars := mux.Vars(r)
 	postID := vars["id"]
+	userID := currentUser.ID
 
 	contentType := r.Header.Get("Content-Type")
 	var content string
@@ -819,7 +856,17 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	auth.WriteJSON(w, http.StatusCreated, comment)
+	// Get the created comment with user information
+	createdComment, err := s.postRepo.GetCommentByID(comment.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to retrieve created comment")
+		return
+	}
+
+	// Debug log
+	log.Printf("Comment created successfully: %s by user: %s", comment.ID, currentUser.ID)
+
+	auth.WriteJSON(w, http.StatusCreated, createdComment)
 }
 
 // Group handlers
@@ -1092,17 +1139,6 @@ func (s *Server) handleMarkAllNotificationsRead(w http.ResponseWriter, r *http.R
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "All notifications marked as read"})
 }
 
-// WebSocket handler
-func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
-	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-		return
-	}
-
-	websocket.ServeWs(s.wsHub, w, r, currentUser.ID)
-}
-
 // File upload handler
 func (s *Server) handleFileUpload(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
@@ -1229,4 +1265,58 @@ func (s *Server) handleGetAllPosts(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(posts)
+}
+
+
+func (s *Server) handleIsFollowing(w http.ResponseWriter, r *http.Request) {
+    followerID := r.URL.Query().Get("follower")
+    followedID := r.URL.Query().Get("followed")
+    if followerID == "" || followedID == "" {
+        http.Error(w, "Missing follower or followed parameter", http.StatusBadRequest)
+        return
+    }
+    isFollowing, err := s.followerRepo.IsFollowing(followerID, followedID)
+    if err != nil {
+        http.Error(w, "Error checking follow relationship", http.StatusInternalServerError)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(map[string]bool{"isFollowing": isFollowing})
+}
+
+
+func (s *Server) handleGetMessages(w http.ResponseWriter, r *http.Request) {
+    user1 := r.URL.Query().Get("user1")
+    user2 := r.URL.Query().Get("user2")
+    if user1 == "" || user2 == "" {
+        http.Error(w, "Missing user1 or user2 parameter", http.StatusBadRequest)
+        return
+    }
+    messages, err := s.wsHub.MessageRepo.GetMessagesBetweenUsers(user1, user2)
+    if err != nil {
+        http.Error(w, "Failed to get messages", http.StatusInternalServerError)
+        return
+    }
+    w.Header().Set("Content-Type", "application/json")
+    json.NewEncoder(w).Encode(messages)
+}
+
+
+func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
+	// 1. Extract session_token from cookies
+	cookie, err := r.Cookie("session_token")
+	if err != nil {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// 2. Look up user ID from session token
+	userID, err := s.userRepo.GetUserIDByToken(cookie.Value)
+	if err != nil || userID == "" {
+		http.Error(w, "Unauthorized", http.StatusUnauthorized)
+		return
+	}
+
+	// 3. Pass userID to the WebSocket hub
+	websocket.ServeWs(s.wsHub, w, r, userID)
 }
