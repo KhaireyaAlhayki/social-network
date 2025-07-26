@@ -7,6 +7,7 @@ import (
 
 	"social-network/internal/users"
 
+	"github.com/google/uuid"
 	"github.com/gorilla/sessions"
 )
 
@@ -37,35 +38,51 @@ func (s *Service) Login(w http.ResponseWriter, r *http.Request, email, password 
 		return nil, ErrInvalidCredentials
 	}
 
-	// Create session
+	// Create gorilla session
 	session, err := s.store.Get(r, SessionName)
 	if err != nil {
 		return nil, err
 	}
-
 	session.Values[UserKey] = user.ID
 	session.Options = &sessions.Options{
 		Path:     "/",
 		MaxAge:   86400 * 7, // 7 days
 		HttpOnly: true,
-		Secure:   false, // Set to true in production with HTTPS
+		Secure:   false, // Set to true in production
 		SameSite: http.SameSiteLaxMode,
 	}
-
 	err = session.Save(r, w)
 	if err != nil {
 		return nil, err
 	}
 
+	// Generate a session token for DB
+	token := uuid.New().String()
+	err = s.users.CreateSession(user.ID, token)
+	if err != nil {
+		return nil, err
+	}
+
+	// Set session token as cookie
+	http.SetCookie(w, &http.Cookie{
+		Name:     "session_token",
+		Value:    token,
+		Path:     "/",
+		MaxAge:   86400 * 7, // 7 days
+		HttpOnly: true,
+		Secure:   false, // Set to true in production
+		SameSite: http.SameSiteLaxMode,
+	})
+
 	return user, nil
 }
 
 func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
+	// Clear gorilla session
 	session, err := s.store.Get(r, SessionName)
 	if err != nil {
 		return err
 	}
-
 	session.Values[UserKey] = ""
 	session.Options = &sessions.Options{
 		Path:     "/",
@@ -74,18 +91,35 @@ func (s *Service) Logout(w http.ResponseWriter, r *http.Request) error {
 		Secure:   false,
 		SameSite: http.SameSiteLaxMode,
 	}
+	_ = session.Save(r, w)
 
-	return session.Save(r, w)
+	// Remove session_token from DB and clear cookie
+	cookie, err := r.Cookie("session_token")
+	if err == nil && cookie.Value != "" {
+		_ = s.users.DeleteSessionByToken(cookie.Value) // Implement this method
+		// Clear the cookie
+		http.SetCookie(w, &http.Cookie{
+			Name:     "session_token",
+			Value:    "",
+			Path:     "/",
+			MaxAge:   -1,
+			HttpOnly: true,
+			Secure:   false,
+			SameSite: http.SameSiteLaxMode,
+		})
+	}
+
+	return nil
 }
 
 func (s *Service) GetCurrentUser(r *http.Request) (*users.User, error) {
-	session, err := s.store.Get(r, SessionName)
+	cookie, err := r.Cookie("session_token")
 	if err != nil {
-		return nil, err
+		return nil, ErrNotAuthenticated
 	}
 
-	userID, ok := session.Values[UserKey].(string)
-	if !ok || userID == "" {
+	userID, err := s.users.GetUserIDByToken(cookie.Value)
+	if err != nil {
 		return nil, ErrNotAuthenticated
 	}
 

@@ -78,25 +78,22 @@ function FollowUserButton({ userId }: { userId: string }) {
 
   useEffect(() => {
     let mounted = true;
-    // Check followers and status
-    api.get(`/api/users/${userId}/followers`).then(res => {
-      api.get("/api/auth/me").then(meRes => {
-        const meId = meRes.data.id;
-        const followersArr = Array.isArray(res.data) ? res.data : [];
-        const myFollow = followersArr.find((u: any) => u.id === meId || u.follower_id === meId);
-        if (myFollow) {
-          if (myFollow.status === "accepted") {
-            if (mounted) setStatus("following");
-          } else if (myFollow.status === "pending") {
-            if (mounted) setStatus("requested");
-          } else {
-            if (mounted) setStatus("none");
-          }
+    // Check the relationship status using the new endpoint
+    api.get(`/api/users/${userId}/relationship`).then(res => {
+      if (mounted) {
+        const relationshipStatus = res.data;
+        if (relationshipStatus === "accepted") {
+          setStatus("following");
+        } else if (relationshipStatus === "pending") {
+          setStatus("requested");
         } else {
-          if (mounted) setStatus("none");
+          setStatus("none");
         }
-      });
+      }
+    }).catch(() => {
+      if (mounted) setStatus("none");
     });
+    
     return () => { mounted = false; };
   }, [userId]);
 
@@ -105,20 +102,13 @@ function FollowUserButton({ userId }: { userId: string }) {
     setStatus("requested"); // Immediately disable button
     try {
       await api.post(`/api/users/${userId}/follow`);
-      // Re-fetch followers to get real status
-      const res = await api.get(`/api/users/${userId}/followers`);
-      const meRes = await api.get("/api/auth/me");
-      const meId = meRes.data.id;
-      const followersArr = Array.isArray(res.data) ? res.data : [];
-      const myFollow = followersArr.find((u: any) => u.id === meId || u.follower_id === meId);
-      if (myFollow) {
-        if (myFollow.status === "accepted") {
-          setStatus("following");
-        } else if (myFollow.status === "pending") {
-          setStatus("requested");
-        } else {
-          setStatus("none");
-        }
+      // Re-fetch relationship status
+      const res = await api.get(`/api/users/${userId}/relationship`);
+      const relationshipStatus = res.data;
+      if (relationshipStatus === "accepted") {
+        setStatus("following");
+      } else if (relationshipStatus === "pending") {
+        setStatus("requested");
       } else {
         setStatus("none");
       }

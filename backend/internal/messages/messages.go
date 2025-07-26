@@ -38,3 +38,30 @@ func (r *Repository) Create(msg *Message) error {
 	)
 	return err
 }
+
+func (r *Repository) GetMessagesBetweenUsers(user1, user2 string) ([]*Message, error) {
+    query := `
+        SELECT id, sender_id, recipient_id, content, created_at
+        FROM messages
+        WHERE (sender_id = ? AND recipient_id = ?) OR (sender_id = ? AND recipient_id = ?)
+        ORDER BY created_at ASC
+    `
+    rows, err := r.db.Query(query, user1, user2, user2, user1)
+    if err != nil {
+        return nil, err
+    }
+    defer rows.Close()
+
+    var messages []*Message
+    for rows.Next() {
+        msg := &Message{}
+        var recipientID string
+        err := rows.Scan(&msg.ID, &msg.SenderID, &recipientID, &msg.Content, &msg.CreatedAt)
+        if err != nil {
+            return nil, err
+        }
+        msg.RecipientID = &recipientID
+        messages = append(messages, msg)
+    }
+    return messages, nil
+}

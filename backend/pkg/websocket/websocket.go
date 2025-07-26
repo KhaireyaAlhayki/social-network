@@ -6,7 +6,10 @@ import (
 	"net/http"
 	"social-network/internal/followers"
 	"social-network/internal/groups"
+	"social-network/internal/messages"
 	"sync"
+	"time"
+
 	"github.com/google/uuid"
 
 	"github.com/gorilla/websocket"
@@ -22,17 +25,19 @@ type Client struct {
 }
 
 type Hub struct {
-	clients    map[*Client]bool
-	broadcast  chan []byte
-	register   chan *Client
-	unregister chan *Client
-	mu         sync.RWMutex
-	FollowRepo *followers.Repository
-	GroupRepo  *groups.Repository
+	clients     map[*Client]bool
+	broadcast   chan []byte
+	register    chan *Client
+	unregister  chan *Client
+	mu          sync.RWMutex
+	FollowRepo  *followers.Repository
+	GroupRepo   *groups.Repository
+	MessageRepo *messages.Repository
 }
 
 type Message struct {
-	Type        string      `json:"type"` // typing, private_message, group_message, follow_request, group_invite, join_request, event_created, notification
+	Type        string      `json:"type"`                 // typing, private_message, group_message, follow_request, group_invite, join_request, event_created, notification
+	MessageID   string      `json:"message_id,omitempty"` // Add this field
 	SenderID    string      `json:"sender_id"`
 	Content     string      `json:"content"`
 	RecipientID string      `json:"recipient_id,omitempty"`
@@ -63,47 +68,17 @@ var upgrader = websocket.Upgrader{
 	},
 }
 
-func NewHub() *Hub { // central point for connections
+func NewHub(messageRepo *messages.Repository, followRepo *followers.Repository, groupRepo *groups.Repository) *Hub {
 	return &Hub{
-		clients:    make(map[*Client]bool),
-		broadcast:  make(chan []byte),
-		register:   make(chan *Client),
-		unregister: make(chan *Client),
+		clients:     make(map[*Client]bool),
+		broadcast:   make(chan []byte),
+		register:    make(chan *Client),
+		unregister:  make(chan *Client),
+		MessageRepo: messageRepo,
+		FollowRepo:  followRepo,
+		GroupRepo:   groupRepo,
 	}
 }
-
-// func (h *Hub) run() {
-// 	for {
-// 		select {
-// 		case client := <-h.register:
-// 			h.mu.Lock()
-// 			h.clients[client] = true
-// 			h.mu.Unlock()
-// 			log.Printf("Client registered: %s (User: %s)", client.ID, client.UserID)
-
-// 		case client := <-h.unregister:
-// 			h.mu.Lock()
-// 			if _, ok := h.clients[client]; ok {
-// 				delete(h.clients, client)
-// 				close(client.Send)
-// 			}
-// 			h.mu.Unlock()
-// 			log.Printf("Client unregistered: %s (User: %s)", client.ID, client.UserID)
-
-// 		case message := <-h.broadcast:
-// 			h.mu.RLock()
-// 			for client := range h.clients {
-// 				select {
-// 				case client.Send <- message:
-// 				default:
-// 					close(client.Send)
-// 					delete(h.clients, client)
-// 				}
-// 			}
-// 			h.mu.RUnlock()
-// 		}
-// 	}
-// }
 
 func (h *Hub) Run() {
 	for {
@@ -114,6 +89,23 @@ func (h *Hub) Run() {
 			h.clients[client] = true
 			h.mu.Unlock()
 			log.Printf("Client registered: %s", client.ID)
+			h.BroadcastStatus(client.UserID, "online")
+
+			// Broadcast user_connected event
+			userConnectedMsg := Message{
+				Type:      "user_connected",
+				SenderID:  client.UserID,
+				Timestamp: time.Now().Unix(),
+				// Optionally add more user info here if you want
+			}
+			msgBytes, _ := json.Marshal(userConnectedMsg)
+			h.mu.RLock()
+			for c := range h.clients {
+				if c != client { // Don't send to the newly connected client
+					c.Send <- msgBytes
+				}
+			}
+			h.mu.RUnlock()
 
 		case client := <-h.unregister:
 			h.mu.Lock()
@@ -123,6 +115,7 @@ func (h *Hub) Run() {
 			}
 			h.mu.Unlock()
 			log.Printf("Client unregistered: %s (User: %s)", client.ID, client.UserID)
+			h.BroadcastStatus(client.UserID, "offline")
 
 		case messageBytes := <-h.broadcast:
 			var msg Message
@@ -133,27 +126,8 @@ func (h *Hub) Run() {
 
 			switch msg.Type {
 			case "private_message":
-				// 🔐 Private message - check follow relationship OR public profile
-				isFollowing, err := h.FollowRepo.IsFollowing(msg.SenderID, msg.RecipientID)
-				if err != nil {
-					log.Printf("Error checking follow relationship: %v", err)
-					continue
-				}
-
-				isFollowed, err := h.FollowRepo.IsFollowing(msg.RecipientID, msg.SenderID)
-				if err != nil {
-					log.Printf("Error checking reverse follow relationship: %v", err)
-					continue
-				}
-
-				isPublic, err := h.FollowRepo.IsUserPublic(msg.RecipientID)
-				if err != nil {
-					log.Printf("Error checking public profile: %v", err)
-					continue
-				}
-
-				// Allow if: following OR being followed OR recipient has public profile
-				if !isFollowing && !isFollowed && !isPublic {
+				// Use the Hub method to check if private message is allowed
+				if !followers.IsPrivateMessageAllowed(h.FollowRepo, msg.SenderID, msg.RecipientID) {
 					log.Printf("Unauthorized private message from %s to %s", msg.SenderID, msg.RecipientID)
 					continue
 				}
@@ -326,10 +300,25 @@ func (h *Hub) BroadcastNotification(notification *Notification) {
 	h.SendToUser(notification.UserID, message)
 }
 
+func (h *Hub) BroadcastStatus(userID, status string) {
+	msg := Message{
+		Type:     "status_update",
+		SenderID: userID,
+		Content:  status, // "online" or "offline"
+	}
+	messageBytes, _ := json.Marshal(msg)
+	h.mu.RLock()
+	for client := range h.clients {
+		client.Send <- messageBytes
+	}
+	h.mu.RUnlock()
+}
+
 func (c *Client) readPump() {
 	defer func() {
 		c.Hub.unregister <- c
 		c.Conn.Close()
+		log.Printf("WebSocket connection closed for user: %s", c.UserID)
 	}()
 
 	for {
@@ -340,6 +329,8 @@ func (c *Client) readPump() {
 			}
 			break
 		}
+
+		log.Printf("Received message from user %s: %s", c.UserID, string(message))
 
 		// Parse the message
 		var msg Message
@@ -373,6 +364,7 @@ func (c *Client) writePump() {
 		c.mu.Unlock()
 
 		c.Conn.Close()
+		log.Printf("WebSocket writePump closed for user: %s", c.UserID)
 	}()
 
 	for message := range c.Send {
@@ -384,12 +376,29 @@ func (c *Client) writePump() {
 			log.Printf("Error writing message: %v", err)
 			return
 		}
+		log.Printf("Sent message to user %s: %s", c.UserID, string(message))
 	}
 	c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 }
 
 func (c *Client) handlePrivateMessage(msg *Message) {
-	// Send to specific recipient
+	// Create message in DB first
+	dbMsg := &messages.Message{
+		ID:          uuid.New().String(),
+		SenderID:    msg.SenderID,
+		RecipientID: &msg.RecipientID,
+		Content:     msg.Content,
+		CreatedAt:   time.Now(),
+		// Read:        false,
+	}
+
+	msg.MessageID = dbMsg.ID
+
+	if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
+		log.Printf("Error saving message: %v", err)
+		return
+	}
+
 	messageBytes, err := json.Marshal(msg)
 	if err != nil {
 		log.Printf("Error marshaling private message: %v", err)
@@ -432,6 +441,8 @@ func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request, userID string) {
 		return
 	}
 
+	log.Printf("WebSocket connection established for user: %s", userID)
+
 	client := &Client{
 		ID:     generateClientID(),
 		UserID: userID,
@@ -447,8 +458,8 @@ func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request, userID string) {
 	go client.readPump()
 }
 
-	func generateClientID() string {
-		// return "client_" + string(rune(len([]byte("client"))))
-		return "client_" + uuid.New().String()
+func generateClientID() string {
+	// return "client_" + string(rune(len([]byte("client"))))
+	return "client_" + uuid.New().String()
 
-	}
+}

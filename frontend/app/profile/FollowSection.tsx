@@ -34,6 +34,7 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
   const [followers, setFollowers] = useState<UserProfileLite[]>([]);
   const [following, setFollowing] = useState<UserProfileLite[]>([]);
   const [pending, setPending] = useState<UserProfileLite[]>([]);
+  const [pendingRelationships, setPendingRelationships] = useState<any[]>([]);
 
   // Defensive: always use array fallback
   const safeFollowers = followers || [];
@@ -56,12 +57,13 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
         // Map backend Follower objects to flat UserProfileLite[]
         setFollowers((followersRes.data || []).map((item: any) => item.follower || item));
         setFollowing((followingRes.data || []).map((item: any) => item.following || item));
-        setPending(pendingRes.data);
+        setPending((pendingRes.data || []).map((item: any) => item.follower || item));
+        setPendingRelationships(pendingRes.data || []);
         // Check if current user is following this profile
         api.get("/api/auth/me").then((meRes) => {
           const meId = meRes.data.id;
-          setIsFollowing(followersRes.data.some((f: any) => f.id === meId));
-          setIsRequested(pendingRes.data.some((f: any) => f.id === meId));
+          setIsFollowing(followersRes.data.some((f: any) => (f.follower || f).id === meId));
+          setIsRequested(pendingRes.data.some((f: any) => (f.follower || f).id === meId)); 
         }).catch(() => {});
       })
       .catch(() => setError("Failed to load follow data"))
@@ -99,22 +101,30 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
   };
 
   // Accept/decline for pending requests (only for own profile)
-  const handleAccept = async (followerId: string) => {
+  const handleAccept = async (followerUserId: string) => {
     setLoading(true);
     try {
-      await api.post(`/api/users/${userId}/follow-requests/${followerId}/accept`);
-      setPending(pending.filter((f) => f.id !== followerId));
-      setFollowers(await (await api.get(`/api/users/${userId}/followers`)).data);
+      // Find the original follower relationship to get the correct ID for the API call
+      const followerRelationship = pendingRelationships.find((f: any) => f.follower.id === followerUserId);
+      if (followerRelationship) {
+        await api.post(`/api/users/${userId}/follow-requests/${followerRelationship.follower_id}/accept`);
+        setPending(pending.filter((f) => f.id !== followerUserId));
+        setFollowers(await (await api.get(`/api/users/${userId}/followers`)).data);
+      }
     } catch {
       setError("Failed to accept request");
     }
     setLoading(false);
   };
-  const handleDecline = async (followerId: string) => {
+   const handleDecline = async (followerUserId: string) => {
     setLoading(true);
     try {
-      await api.post(`/api/users/${userId}/follow-requests/${followerId}/decline`);
-      setPending(pending.filter((f) => f.id !== followerId));
+      // Find the original follower relationship to get the correct ID for the API call
+      const followerRelationship = pendingRelationships.find((f: any) => f.follower.id === followerUserId);
+      if (followerRelationship) {
+        await api.post(`/api/users/${userId}/follow-requests/${followerRelationship.follower_id}/decline`);
+        setPending(pending.filter((f) => f.id !== followerUserId));
+      }
     } catch {
       setError("Failed to decline request");
     }
@@ -215,11 +225,22 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
           ) : (
             <ul className="space-y-2">
               {safePending.map((f) => (
-                <li key={f.id} className="flex items-center gap-2 bg-gray-50 p-2 rounded">
-                  <span className="font-medium">{f.first_name} {f.last_name}</span>
-                  {f.nickname && <span className="text-blue-500">@{f.nickname}</span>}
-                  <button onClick={() => handleAccept(f.id)} disabled={loading} className="ml-auto px-2 py-1 bg-green-500 text-white rounded hover:bg-green-600">Accept</button>
-                  <button onClick={() => handleDecline(f.id)} disabled={loading} className="px-2 py-1 bg-red-500 text-white rounded hover:bg-red-600">Decline</button>
+                <li key={f.id} className="flex items-center gap-3 bg-gray-50 p-3 rounded">
+                  <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden">
+                    {f.avatar_path ? (
+                      <img src={getAvatarUrl(f.avatar_path)} alt={f.first_name} className="object-cover w-full h-full" />
+                    ) : (
+                      <span className="text-gray-400 font-bold text-lg">{f.first_name && f.first_name.length > 0 ? f.first_name[0] : '?'}</span>
+                    )}
+                  </div>
+                  <div className="flex-1">
+                    <span className="font-medium">{f.first_name} {f.last_name}</span>
+                    {f.nickname && <span className="text-blue-500 ml-1">@{f.nickname}</span>}
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => handleAccept(f.id)} disabled={loading} className="px-3 py-1 bg-green-500 text-white rounded hover:bg-green-600 text-sm">Accept</button>
+                    <button onClick={() => handleDecline(f.id)} disabled={loading} className="px-3 py-1 bg-red-500 text-white rounded hover:bg-red-600 text-sm">Decline</button>
+                  </div>
                 </li>
               ))}
             </ul>

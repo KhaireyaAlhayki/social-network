@@ -28,7 +28,7 @@ export default function PostPage({ params }: { params: { id: string } }) {
     try {
       const res = await api.get('/api/auth/me');
       setUser(res.data);
-    } catch {
+    } catch (err: any) {
       setUser(null);
     }
   };
@@ -56,6 +56,17 @@ export default function PostPage({ params }: { params: { id: string } }) {
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    
+    if (!user) {
+      toast.error('Please log in to comment');
+      return;
+    }
+    
+    if (!commentContent.trim() && !commentImage) {
+      toast.error('Please add some content or an image to your comment');
+      return;
+    }
+    
     setSubmitting(true);
     try {
       const formData = new FormData();
@@ -72,7 +83,11 @@ export default function PostPage({ params }: { params: { id: string } }) {
       fetchPost();
       fetchComments();
     } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Failed to post comment');
+      if (err.response?.status === 401) {
+        toast.error('Please log in to comment');
+      } else {
+        toast.error(err.response?.data?.error || 'Failed to post comment');
+      }
     } finally {
       setSubmitting(false);
     }
@@ -144,73 +159,86 @@ export default function PostPage({ params }: { params: { id: string } }) {
             </div>
           </div>
         ))}
-        <form onSubmit={handleCommentSubmit} encType="multipart/form-data" className="mt-4">
-          <div className="flex items-center space-x-2 mb-2">
-            {user && user.avatar_path ? (
-              <img src={getAvatarUrl(user.avatar_path)} alt={user.first_name} className="h-8 w-8 rounded-full" />
-            ) : (
-              <div className="h-8 w-8 rounded-full bg-primary-600 flex items-center justify-center">
-                <User className="h-4 w-4 text-white" />
-              </div>
-            )}
-            <textarea
-              className="input resize-none w-full"
-              rows={2}
-              placeholder="Write a comment..."
-              value={commentContent}
-              onChange={e => setCommentContent(e.target.value)}
-            />
-          </div>
-          <div className="flex items-center space-x-2 mb-2">
-            <label htmlFor="comment-image" className="sr-only">Add Photo or GIF to comment</label>
-            <input
-              id="comment-image"
-              type="file"
-              accept="image/*,image/gif"
-              ref={fileInputRef}
-              onChange={e => {
-                if (e.target.files && e.target.files[0]) {
-                  setCommentImage(e.target.files[0]);
-                } else {
-                  setCommentImage(null);
-                }
-              }}
-            />
-            {commentImage && (
-              <>
-                <span className="text-xs text-gray-500">{commentImage.name}</span>
-                <button
-                  type="button"
-                  className="ml-2 px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200"
-                  onClick={() => {
-                    setCommentImage(null);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
-                  }}
-                >
-                  Remove
-                </button>
-              </>
-            )}
-          </div>
-          {commentImage && (
-            <div className="mb-2">
-              <img
-                src={URL.createObjectURL(commentImage)}
-                alt="Preview"
-                className="max-w-xs max-h-40 rounded border"
+        
+        {user ? (
+          <form onSubmit={handleCommentSubmit} encType="multipart/form-data" className="mt-4">
+            <div className="flex items-center space-x-2 mb-2">
+              {user.avatar_path ? (
+                <img src={getAvatarUrl(user.avatar_path)} alt={user.first_name} className="h-8 w-8 rounded-full" />
+              ) : (
+                <div className="h-8 w-8 rounded-full bg-primary-600 flex items-center justify-center">
+                  <User className="h-4 w-4 text-white" />
+                </div>
+              )}
+              <textarea
+                className="input resize-none w-full"
+                rows={2}
+                placeholder="Write a comment..."
+                value={commentContent}
+                onChange={e => setCommentContent(e.target.value)}
               />
             </div>
-          )}
-          <div className="flex justify-end">
+            <div className="flex items-center space-x-2 mb-2">
+              <label htmlFor="comment-image" className="sr-only">Add Photo or GIF to comment</label>
+              <input
+                id="comment-image"
+                type="file"
+                accept="image/*,image/gif"
+                ref={fileInputRef}
+                onChange={e => {
+                  if (e.target.files && e.target.files[0]) {
+                    setCommentImage(e.target.files[0]);
+                  } else {
+                    setCommentImage(null);
+                  }
+                }}
+              />
+              {commentImage && (
+                <>
+                  <span className="text-xs text-gray-500">{commentImage.name}</span>
+                  <button
+                    type="button"
+                    className="ml-2 px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200"
+                    onClick={() => {
+                      setCommentImage(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                  >
+                    Remove
+                  </button>
+                </>
+              )}
+            </div>
+            {commentImage && (
+              <div className="mb-2">
+                <img
+                  src={URL.createObjectURL(commentImage)}
+                  alt="Preview"
+                  className="max-w-xs max-h-40 rounded border"
+                />
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={submitting || (!commentContent && !commentImage)}
+              >
+                {submitting ? 'Posting...' : 'Comment'}
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div className="mt-4 p-4 bg-gray-50 rounded-lg text-center">
+            <p className="text-gray-600 mb-2">Please log in to comment</p>
             <button
-              type="submit"
+              onClick={() => router.push('/login')}
               className="btn btn-primary"
-              disabled={submitting || (!commentContent && !commentImage)}
             >
-              {submitting ? 'Posting...' : 'Comment'}
+              Log In
             </button>
           </div>
-        </form>
+        )}
       </div>
     </div>
   );

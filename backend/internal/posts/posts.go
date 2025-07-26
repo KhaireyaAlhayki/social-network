@@ -8,15 +8,16 @@ import (
 )
 
 type Post struct {
-	ID        string     `json:"id"`
-	UserID    string     `json:"user_id"`
-	Content   string     `json:"content"`
-	ImagePath *string    `json:"image_path,omitempty"`
-	Privacy   string     `json:"privacy"` // public, almost_private, private
-	CreatedAt time.Time  `json:"created_at"`
-	UpdatedAt time.Time  `json:"updated_at"`
-	User      *User      `json:"user,omitempty"`
-	Comments  []*Comment `json:"comments,omitempty"`
+	ID           string     `json:"id"`
+	UserID       string     `json:"user_id"`
+	Content      string     `json:"content"`
+	ImagePath    *string    `json:"image_path,omitempty"`
+	Privacy      string     `json:"privacy"` // public, almost_private, private
+	CreatedAt    time.Time  `json:"created_at"`
+	UpdatedAt    time.Time  `json:"updated_at"`
+	User         *User      `json:"user,omitempty"`
+	Comments     []*Comment `json:"comments,omitempty"`
+	CommentCount int        `json:"comment_count"`
 }
 
 type Comment struct {
@@ -172,6 +173,14 @@ func (r *Repository) GetFeedForUser(userID string) ([]*Post, error) {
 		}
 
 		post.User = user
+
+		// Fetch comment count
+		countQuery := "SELECT COUNT(*) FROM comments WHERE post_id = ?"
+		err = r.db.QueryRow(countQuery, post.ID).Scan(&post.CommentCount)
+		if err != nil {
+			post.CommentCount = 0
+		}
+
 		posts = append(posts, post)
 	}
 
@@ -353,6 +362,30 @@ func (r *Repository) GetCommentsByPostID(postID string) ([]*Comment, error) {
 	}
 
 	return comments, nil
+}
+
+func (r *Repository) GetCommentByID(commentID string) (*Comment, error) {
+	query := `
+		SELECT c.id, c.post_id, c.user_id, c.content, c.image_path, c.created_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM comments c
+		JOIN users u ON c.user_id = u.id
+		WHERE c.id = ?
+	`
+
+	comment := &Comment{}
+	user := &User{}
+
+	err := r.db.QueryRow(query, commentID).Scan(
+		&comment.ID, &comment.PostID, &comment.UserID, &comment.Content, &comment.ImagePath, &comment.CreatedAt,
+		&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	comment.User = user
+	return comment, nil
 }
 
 // Add after Repository struct

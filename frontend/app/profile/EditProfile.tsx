@@ -51,6 +51,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
         <input
           className="border rounded p-2 w-full"
           value={firstName}
+          placeholder="First Name"
           onChange={e => setFirstName(e.target.value)}
           required
         />
@@ -62,6 +63,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           value={lastName}
           onChange={e => setLastName(e.target.value)}
           required
+          placeholder="Last Name"
         />
       </div>
       <div>
@@ -70,6 +72,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           className="border rounded p-2 w-full"
           value={nickname}
           onChange={e => setNickname(e.target.value)}
+          placeholder="Nickname"
         />
       </div>
       <div>
@@ -78,6 +81,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           className="border rounded p-2 w-full"
           value={aboutMe}
           onChange={e => setAboutMe(e.target.value)}
+          placeholder="About Me"
         />
       </div>
       <div>
@@ -86,6 +90,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           type="checkbox"
           checked={isPublic}
           onChange={e => setIsPublic(e.target.checked)}
+          title="Public Profile"
         />
       </div>
       <div>
@@ -94,6 +99,7 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           type="file"
           accept="image/*"
           onChange={e => setAvatar(e.target.files ? e.target.files[0] : null)}
+          title="Avatar Upload"
         />
       </div>
       {error && <div className="text-red-600">{error}</div>}

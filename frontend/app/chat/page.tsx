@@ -1,5 +1,5 @@
-import Chat from './chat';
+// import Chat from './chat';
 
-export default function ChatPage() {
-  return <Chat />;
-} 
+// export default function ChatPage() {
+//   return <Chat />;
+// } 

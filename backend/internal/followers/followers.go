@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"log"
 )
 
 type Follower struct {
@@ -284,6 +285,25 @@ func (r *Repository) IsUserPublic(userID string) (bool, error) {
 	return isPublic, nil
 }
 
+// GetRelationshipStatus returns the relationship status between two users
+func (r *Repository) GetRelationshipStatus(followerID, followingID string) (string, error) {
+	query := `
+		SELECT status FROM followers 
+		WHERE follower_id = ? AND following_id = ?
+	`
+
+	var status string
+	err := r.db.QueryRow(query, followerID, followingID).Scan(&status)
+	if err != nil {
+		if err == sql.ErrNoRows {
+			return "none", nil // No relationship exists
+		}
+		return "", err
+	}
+
+	return status, nil
+}
+
 // Error types
 var (
 	ErrAlreadyFollowing      = &FollowerError{Message: "Already following this user"}
@@ -297,4 +317,27 @@ type FollowerError struct {
 
 func (e *FollowerError) Error() string {
 	return e.Message
+}
+
+// In followers package
+func IsPrivateMessageAllowed(followRepo *Repository, senderID, recipientID string) bool {
+    isFollowing, err := followRepo.IsFollowing(senderID, recipientID)
+    if err != nil {
+        log.Printf("Error checking follow relationship: %v", err)
+        return false
+    }
+
+    isFollowed, err := followRepo.IsFollowing(recipientID, senderID)
+    if err != nil {
+        log.Printf("Error checking reverse follow relationship: %v", err)
+        return false
+    }
+
+    isPublic, err := followRepo.IsUserPublic(recipientID)
+    if err != nil {
+        log.Printf("Error checking public profile: %v", err)
+        return false
+    }
+
+    return isFollowing || isFollowed || isPublic
 }
