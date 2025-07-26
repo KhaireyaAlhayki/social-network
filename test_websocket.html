@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WebSocket Reconnection Test</title>
+</head>
+<body>
+    <h1>WebSocket Reconnection Test</h1>
+    <div id="status">Disconnected</div>
+    <div id="attempts">Attempts: 0/3</div>
+    <div id="logs"></div>
+
+    <script>
+        let ws = null;
+        let attempts = 0;
+        const maxAttempts = 3;
+        let reconnectTimeout = null;
+
+        function connect() {
+            if (attempts >= maxAttempts) {
+                log('Max attempts reached. Stopping.');
+                return;
+            }
+
+            attempts++;
+            updateAttempts();
+            
+            ws = new WebSocket('ws://localhost:8080/ws');
+            
+            ws.onopen = () => {
+                log('✅ Connected!');
+                document.getElementById('status').textContent = 'Connected';
+                attempts = 0;
+                updateAttempts();
+            };
+            
+            ws.onclose = (event) => {
+                log('❌ Disconnected');
+                document.getElementById('status').textContent = 'Disconnected';
+                
+                if (event.code !== 1000) {
+                    setTimeout(() => {
+                        log(`🔄 Attempting to reconnect... (${attempts}/${maxAttempts})`);
+                        connect();
+                    }, 3000);
+                }
+            };
+            
+            ws.onerror = (error) => {
+                log('❌ WebSocket error: ' + error);
+            };
+        }
+
+        function log(message) {
+            const logs = document.getElementById('logs');
+            const time = new Date().toLocaleTimeString();
+            logs.innerHTML += `<div>[${time}] ${message}</div>`;
+            console.log(message);
+        }
+
+        function updateAttempts() {
+            document.getElementById('attempts').textContent = `Attempts: ${attempts}/${maxAttempts}`;
+        }
+
+        // Start connection
+        connect();
+    </script>
+</body>
+</html> 
