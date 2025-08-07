@@ -483,7 +483,10 @@ func (r *Repository) CreatePost(post *Post) error {
 		VALUES (?, ?, ?, ?, ?, ?)
 	`
 
-	_, err := r.db.Exec(query, post.ID, post.GroupID, post.UserID, post.Content, post.ImagePath, post.CreatedAt)
+	_, err := r.db.Exec(query,
+		post.ID, post.GroupID, post.UserID, post.Content, post.ImagePath, post.CreatedAt,
+	)
+
 	return err
 }
 
@@ -952,22 +955,28 @@ func (r *Repository) CreateJoinRequest(userID, groupID string) (*GroupInvitation
 		if existingInvitation.Status == "pending" {
 			return nil, &GroupError{Message: "Join request already pending"}
 		}
-		// If previous request was declined, reuse the existing invitation
-		if existingInvitation.Status == "declined" {
-			log.Printf("[DEBUG] Found declined invitation, updating to pending: ID=%s", existingInvitation.ID)
-			// Update the existing invitation to pending status
-			query := `UPDATE group_invitations SET status = 'pending', created_at = ? WHERE id = ?`
-			_, err := r.db.Exec(query, time.Now(), existingInvitation.ID)
-			if err != nil {
-				log.Printf("[ERROR] Failed to update invitation: %v", err)
-				return nil, err
-			}
-			log.Printf("[DEBUG] Successfully updated invitation to pending: ID=%s", existingInvitation.ID)
-			// Return the updated invitation
-			existingInvitation.Status = "pending"
-			existingInvitation.CreatedAt = time.Now()
-			return existingInvitation, nil
+		// If there's any existing invitation (declined, accepted, etc.), delete it to avoid unique constraint issues
+		log.Printf("[DEBUG] Found existing invitation with status '%s', deleting it: ID=%s", existingInvitation.Status, existingInvitation.ID)
+		deleteQuery := `DELETE FROM group_invitations WHERE id = ?`
+		_, err := r.db.Exec(deleteQuery, existingInvitation.ID)
+		if err != nil {
+			log.Printf("[ERROR] Failed to delete existing invitation: %v", err)
+			return nil, err
 		}
+		log.Printf("[DEBUG] Successfully deleted existing invitation: ID=%s", existingInvitation.ID)
+	}
+
+	// Also clean up any other invitations for this user/group combination to be extra safe
+	log.Printf("[DEBUG] Cleaning up any remaining invitations for user %s in group %s", userID, groupID)
+	cleanupQuery := `DELETE FROM group_invitations WHERE group_id = ? AND (inviter_id = ? OR invitee_id = ?)`
+	result, err := r.db.Exec(cleanupQuery, groupID, userID, userID)
+	if err != nil {
+		log.Printf("[ERROR] Failed to cleanup invitations: %v", err)
+		return nil, err
+	}
+	if result != nil {
+		rowsAffected, _ := result.RowsAffected()
+		log.Printf("[DEBUG] Cleaned up %d invitation records for user %s in group %s", rowsAffected, userID, groupID)
 	}
 
 	// Create new join request as invitation

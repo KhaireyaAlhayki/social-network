@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, MoreVertical, Clock } from 'lucide-react'
+import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, UserMinus, MoreVertical, Clock, Lock } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import UserProfilePage from '../../dashboard/UserProfilePage'
@@ -157,6 +157,35 @@ export default function GroupDetailPage() {
     }
   }
 
+  const leaveGroup = async () => {
+    if (!confirm('Are you sure you want to leave this group?')) {
+      return
+    }
+
+    try {
+      await axios.post(`http://localhost:8080/api/groups/${groupId}/leave`, {}, {
+        withCredentials: true
+      })
+      toast.success('Successfully left the group')
+      
+      // Update the group state to reflect that user is no longer a member
+      setGroup(prev => prev ? {
+        ...prev,
+        is_member: false,
+        member_count: Math.max(0, (prev.member_count || 1) - 1)
+      } : null)
+      
+      // Redirect to groups page after leaving
+      setTimeout(() => {
+        router.push('/groups')
+      }, 1500)
+    } catch (error: any) {
+      console.error('Error leaving group:', error)
+      const errorMessage = error.response?.data?.error || error.response?.data || 'Failed to leave group'
+      toast.error(errorMessage)
+    }
+  }
+
   const createPost = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!newPost.trim()) return
@@ -243,18 +272,26 @@ export default function GroupDetailPage() {
               <>
                 <Link
                   href={`/groups/${groupId}/chat`}
-                  className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+                  className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
                 >
                   <MessageCircle className="w-4 h-4" />
                   Chat
                 </Link>
-                {group.is_creator && (
+                {group.is_creator ? (
                   <Link
                     href={`/groups/${groupId}/settings`}
                     className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
                   >
                     <Settings className="w-5 h-5" />
                   </Link>
+                ) : (
+                  <button
+                    onClick={leaveGroup}
+                    className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors flex items-center gap-2"
+                  >
+                    <UserMinus className="w-4 h-4" />
+                    Leave Group
+                  </button>
                 )}
               </>
             ) : group.has_pending_request ? (
@@ -314,31 +351,60 @@ export default function GroupDetailPage() {
         {/* Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
-            {activeTab === 'posts' && (
+
+
+            {/* Locked Content for Non-Members */}
+            {activeTab === 'posts' && !group.is_member && (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
+                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <Lock className="w-8 h-8 text-gray-400" />
+                </div>
+                <h3 className="text-xl font-semibold text-gray-900 mb-3">
+                  Members Only Content
+                </h3>
+                <p className="text-gray-600 mb-6 max-w-md mx-auto">
+                  You need to be a member of this group to view posts. Join the group to access all content and participate in discussions.
+                </p>
+                {group.has_pending_request ? (
+                  <div className="inline-flex items-center gap-2 bg-yellow-50 text-yellow-700 px-4 py-2 rounded-lg">
+                    <Clock className="w-4 h-4" />
+                    <span>Join request pending</span>
+                  </div>
+                ) : (
+                  <button
+                    onClick={joinGroup}
+                    className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Join Group
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'posts' && group.is_member && (
               <div className="space-y-6">
                 {/* Create Post */}
-                {group.is_member && (
-                  <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                    <form onSubmit={createPost}>
-                      <textarea
-                        value={newPost}
-                        onChange={(e) => setNewPost(e.target.value)}
-                        placeholder="Share something with the group..."
-                        className="w-full p-4 border border-gray-300 rounded-lg resize-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                        rows={3}
-                      />
-                      <div className="flex justify-end mt-4">
-                        <button
-                          type="submit"
-                          disabled={!newPost.trim() || postLoading}
-                          className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                        >
-                          {postLoading ? 'Posting...' : 'Post'}
-                        </button>
-                      </div>
-                    </form>
-                  </div>
-                )}
+                <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
+                  <form onSubmit={createPost}>
+                    <textarea
+                      value={newPost}
+                      onChange={(e) => setNewPost(e.target.value)}
+                      placeholder="Share something with the group..."
+                      className="w-full p-4 border border-gray-200 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                      rows={3}
+                    />
+                    <div className="flex justify-end mt-4">
+                      <button
+                        type="submit"
+                        disabled={!newPost.trim() || postLoading}
+                        className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        {postLoading ? 'Posting...' : 'Post'}
+                      </button>
+                    </div>
+                  </form>
+                </div>
 
                 {/* Posts List */}
                 {posts.length === 0 ? (
@@ -431,7 +497,36 @@ export default function GroupDetailPage() {
               </div>
             )}
 
-            {activeTab === 'events' && (
+            {/* Locked Content for Events Tab - Non-Members */}
+            {activeTab === 'events' && !group.is_member && (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
+                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <Lock className="w-8 h-8 text-gray-400" />
+                </div>
+                <h3 className="text-xl font-semibold text-gray-900 mb-3">
+                  Members Only Content
+                </h3>
+                <p className="text-gray-600 mb-6 max-w-md mx-auto">
+                  You need to be a member of this group to view events. Join the group to access all content and participate in discussions.
+                </p>
+                {group.has_pending_request ? (
+                  <div className="inline-flex items-center gap-2 bg-yellow-50 text-yellow-700 px-4 py-2 rounded-lg">
+                    <Clock className="w-4 h-4" />
+                    <span>Join request pending</span>
+                  </div>
+                ) : (
+                  <button
+                    onClick={joinGroup}
+                    className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Join Group
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeTab === 'events' && group.is_member && (
               <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
                 <Calendar className="w-12 h-12 text-gray-400 mx-auto mb-4" />
                 <h3 className="text-lg font-medium text-gray-900 mb-2">No events yet</h3>
@@ -445,27 +540,59 @@ export default function GroupDetailPage() {
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
               <h3 className="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
               <div className="space-y-3">
-                <Link
-                  href={`/groups/${groupId}/chat`}
-                  className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                >
-                  <MessageCircle className="w-5 h-5" />
-                  Group Chat
-                </Link>
-                <Link
-                  href={`/groups/${groupId}/events`}
-                  className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                >
-                  <Calendar className="w-5 h-5" />
-                  Events
-                </Link>
-                <Link
-                  href={`/groups/${groupId}/members`}
-                  className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                >
-                  <Users className="w-5 h-5" />
-                  View All Members
-                </Link>
+                {/* Members can access all features */}
+                {group.is_member ? (
+                  <>
+                    <Link
+                      href={`/groups/${groupId}/chat`}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                    >
+                      <MessageCircle className="w-5 h-5" />
+                      Group Chat
+                    </Link>
+                    <Link
+                      href={`/groups/${groupId}/events`}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                    >
+                      <Calendar className="w-5 h-5" />
+                      Events
+                    </Link>
+                    <Link
+                      href={`/groups/${groupId}/members`}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                    >
+                      <Users className="w-5 h-5" />
+                      View All Members
+                    </Link>
+                  </>
+                ) : (
+                  /* Non-members can only view members */
+                  <>
+                    <button
+                      onClick={() => setActiveTab('members')}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"
+                    >
+                      <Users className="w-5 h-5" />
+                      View Members
+                    </button>
+                    <div className="p-3 bg-gray-50 rounded-lg">
+                      <div className="flex items-center gap-2 text-gray-500 text-sm mb-2">
+                        <Lock className="w-4 h-4" />
+                        <span>Members Only</span>
+                      </div>
+                      <div className="space-y-1 text-sm text-gray-400">
+                        <div className="flex items-center gap-2">
+                          <MessageCircle className="w-4 h-4" />
+                          <span>Group Chat</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-4 h-4" />
+                          <span>Events</span>
+                        </div>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </div>
           </div>

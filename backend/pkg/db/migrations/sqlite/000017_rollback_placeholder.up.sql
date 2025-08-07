@@ -1,0 +1,2 @@
+-- Placeholder migration to maintain sequence after rollback
+-- No changes needed

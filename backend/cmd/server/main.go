@@ -117,12 +117,13 @@ func main() {
 	api.HandleFunc("/groups/invitations/sent", authService.RequireAuth(server.handleGetUserSentInvitations)).Methods("GET")
 	api.HandleFunc("/groups/invitations/{id}/accept", authService.RequireAuth(server.handleAcceptInvitation)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/invitations/{id}/reject", authService.RequireAuth(server.handleRejectInvitation)).Methods("POST", "OPTIONS")
-	api.HandleFunc("/groups/{id}", server.handleGetGroup).Methods("GET")
+	api.HandleFunc("/groups/{id}", authService.RequireAuth(server.handleGetGroup)).Methods("GET")
 	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleJoinGroup)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleCancelJoinRequest)).Methods("DELETE", "OPTIONS")
+	api.HandleFunc("/groups/{id}/leave", authService.RequireAuth(server.handleLeaveGroup)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{id}/invite", authService.RequireAuth(server.handleInviteToGroup)).Methods("POST")
-	api.HandleFunc("/groups/{id}/members", server.handleGetGroupMembers).Methods("GET")
-	api.HandleFunc("/groups/{id}/posts", server.handleGetGroupPosts).Methods("GET")
+	api.HandleFunc("/groups/{id}/members", authService.RequireAuth(server.handleGetGroupMembers)).Methods("GET")
+	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleGetGroupPosts)).Methods("GET")
 	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleCreateGroupPost)).Methods("POST")
 	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleGetGroupMessages)).Methods("GET")
 	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleSendGroupMessage)).Methods("POST")
@@ -986,6 +987,7 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 			"created_at":         group.CreatedAt,
 			"creator":            group.Creator,
 			"members":            group.Members,
+			"member_count":       len(group.Members),
 			"is_member":          isMember,
 			"is_creator":         currentUser.ID == group.CreatorID,
 			"has_pending_request": hasPendingRequest,
@@ -1099,6 +1101,61 @@ func (s *Server) handleCancelJoinRequest(w http.ResponseWriter, r *http.Request)
 
 	auth.WriteJSON(w, http.StatusOK, map[string]string{
 		"message": "Join request cancelled!",
+	})
+}
+
+func (s *Server) handleLeaveGroup(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	// Check if user is a member of the group
+	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+	if err != nil || !isMember {
+		auth.WriteError(w, http.StatusBadRequest, "You are not a member of this group")
+		return
+	}
+
+	// Get group details
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group details")
+		return
+	}
+
+	// Prevent group creator from leaving their own group
+	if currentUser.ID == group.CreatorID {
+		auth.WriteError(w, http.StatusForbidden, "Group creators cannot leave their own group")
+		return
+	}
+
+	// Remove user from group
+	log.Printf("[DEBUG] Removing user %s from group %s", currentUser.ID, groupID)
+	err = s.groupRepo.RemoveMember(groupID, currentUser.ID)
+	if err != nil {
+		log.Printf("[ERROR] Failed to remove user %s from group %s: %v", currentUser.ID, groupID, err)
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to leave group")
+		return
+	}
+	log.Printf("[DEBUG] Successfully removed user %s from group %s", currentUser.ID, groupID)
+
+	// Clean up any invitation records for this user and group to prevent unique constraint violations
+	log.Printf("[DEBUG] Cleaning up invitations for user %s in group %s", currentUser.ID, groupID)
+	err = s.groupRepo.CleanupUserInvitations(currentUser.ID, groupID)
+	if err != nil {
+		// Log the error but don't fail the leave operation since the user is already removed from members
+		log.Printf("[ERROR] Failed to cleanup invitations for user %s in group %s: %v", currentUser.ID, groupID, err)
+	} else {
+		log.Printf("[DEBUG] Successfully cleaned up invitations for user %s in group %s", currentUser.ID, groupID)
+	}
+
+	auth.WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Successfully left the group",
 	})
 }
 
@@ -1378,8 +1435,21 @@ func (s *Server) handleGetGroupMembers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleGetGroupPosts(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
 	vars := mux.Vars(r)
 	groupID := vars["id"]
+
+	// Check if user is member of the group
+	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+	if err != nil || !isMember {
+		auth.WriteError(w, http.StatusForbidden, "Not a member of this group")
+		return
+	}
 
 	posts, err := s.groupRepo.GetPostsByGroupID(groupID)
 	if err != nil {

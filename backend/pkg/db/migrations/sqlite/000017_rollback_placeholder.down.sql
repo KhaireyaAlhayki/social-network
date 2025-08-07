@@ -1,0 +1,2 @@
+-- Placeholder migration rollback
+-- No changes needed
