@@ -1,0 +1,333 @@
+'use client'
+
+import { useState, useEffect } from 'react'
+import { useRouter } from 'next/navigation'
+import Link from 'next/link'
+import { ArrowLeft, Users, Search, X } from 'lucide-react'
+import axios from 'axios'
+import toast from 'react-hot-toast'
+import api from '@/lib/axios'
+
+interface User {
+  id: string
+  first_name: string
+  last_name: string
+  email: string
+  avatar_path?: string
+}
+
+export default function CreateGroupPage() {
+  const [formData, setFormData] = useState({
+    name: '',
+    description: ''
+  })
+  const [loading, setLoading] = useState(false)
+  const [users, setUsers] = useState<User[]>([])
+  const [currentUser, setCurrentUser] = useState<User | null>(null)
+  const [selectedMembers, setSelectedMembers] = useState<User[]>([])
+  const [searchQuery, setSearchQuery] = useState('')
+  const [showUserSearch, setShowUserSearch] = useState(false)
+  const router = useRouter()
+
+  useEffect(() => {
+    fetchUsers()
+    fetchCurrentUser()
+  }, [])
+
+  const fetchUsers = async () => {
+    try {
+      const response = await api.get('/api/users')
+      setUsers(response.data || [])
+    } catch (error) {
+      console.error('Error fetching users:', error)
+    }
+  }
+
+  const fetchCurrentUser = async () => {
+    try {
+      const response = await api.get('/api/auth/me')
+      setCurrentUser(response.data)
+    } catch (error) {
+      console.error('Error fetching current user:', error)
+    }
+  }
+
+  const addMember = (user: User) => {
+    if (!selectedMembers.find(m => m.id === user.id)) {
+      setSelectedMembers([...selectedMembers, user])
+    }
+    setSearchQuery('')
+    setShowUserSearch(false)
+  }
+
+  const removeMember = (userId: string) => {
+    setSelectedMembers(selectedMembers.filter(m => m.id !== userId))
+  }
+
+  const filteredUsers = users.filter(user => 
+    !selectedMembers.find(m => m.id === user.id) &&
+    currentUser && user.id !== currentUser.id &&
+    (user.first_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+     user.last_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+     user.email.toLowerCase().includes(searchQuery.toLowerCase()))
+  )
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (!formData.name.trim()) {
+      toast.error('Group name is required')
+      return
+    }
+
+    if (!formData.description.trim()) {
+      toast.error('Group description is required')
+      return
+    }
+
+    try {
+      setLoading(true)
+      
+      // Create the group first
+      const response = await api.post('/api/groups', formData)
+      
+      const groupId = response.data.id
+      
+      // Send invitations to selected members
+      if (selectedMembers.length > 0) {
+        const invitationPromises = selectedMembers.map(member => 
+          api.post(`/api/groups/${groupId}/invite`, {
+            user_id: member.id
+          }).catch(error => {
+            console.error(`Failed to invite ${member.first_name} ${member.last_name}:`, error)
+            return null
+          })
+        )
+        
+        await Promise.all(invitationPromises)
+        
+        const successfulInvites = invitationPromises.length
+        toast.success(`Group created successfully! ${successfulInvites} invitation(s) sent.`)
+      } else {
+        toast.success('Group created successfully!')
+      }
+      
+      router.push(`/groups/${groupId}`)
+    } catch (error: any) {
+      console.error('Error creating group:', error)
+      const errorMessage = error.response?.data?.error || 'Failed to create group'
+      toast.error(errorMessage)
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    setFormData({
+      ...formData,
+      [e.target.name]: e.target.value
+    })
+  }
+
+  return (
+    <div className="min-h-screen bg-gray-50">
+      <div className="max-w-2xl mx-auto px-4 py-8">
+        {/* Header */}
+        <div className="flex items-center gap-4 mb-8">
+          <Link
+            href="/groups"
+            className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
+          >
+            <ArrowLeft className="w-5 h-5" />
+          </Link>
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Create New Group</h1>
+            <p className="text-gray-600 mt-2">Start a community around your interests</p>
+          </div>
+        </div>
+
+        {/* Form */}
+        <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8">
+          <form onSubmit={handleSubmit} className="space-y-6">
+            {/* Group Name */}
+            <div>
+              <label htmlFor="name" className="block text-sm font-medium text-gray-700 mb-2">
+                Group Name *
+              </label>
+              <input
+                type="text"
+                id="name"
+                name="name"
+                value={formData.name}
+                onChange={handleChange}
+                placeholder="Enter group name..."
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                maxLength={100}
+                required
+              />
+              <p className="text-sm text-gray-500 mt-1">
+                Choose a clear, descriptive name for your group
+              </p>
+            </div>
+
+            {/* Group Description */}
+            <div>
+              <label htmlFor="description" className="block text-sm font-medium text-gray-700 mb-2">
+                Description *
+              </label>
+              <textarea
+                id="description"
+                name="description"
+                value={formData.description}
+                onChange={handleChange}
+                placeholder="Describe what your group is about..."
+                rows={4}
+                className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                maxLength={500}
+                required
+              />
+              <p className="text-sm text-gray-500 mt-1">
+                Help people understand what your group is about and what they can expect
+              </p>
+            </div>
+
+            {/* Member Selection */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Invite Members (Optional)
+              </label>
+              
+              {/* Selected Members */}
+              {selectedMembers.length > 0 && (
+                <div className="mb-3">
+                  <div className="flex flex-wrap gap-2">
+                    {selectedMembers.map((member) => (
+                      <div key={member.id} className="bg-blue-100 text-blue-800 px-3 py-1 rounded-full text-sm flex items-center gap-2">
+                        <span>{member.first_name} {member.last_name}</span>
+                        <button
+                          type="button"
+                          onClick={() => removeMember(member.id)}
+                          className="text-blue-600 hover:text-blue-800"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+              
+              {/* Search Input */}
+              <div className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value)
+                    setShowUserSearch(e.target.value.length > 0)
+                  }}
+                  placeholder="Search users to invite..."
+                  className="w-full px-4 py-2 pl-10 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                />
+                <Search className="w-4 h-4 text-gray-400 absolute left-3 top-3" />
+                
+                {/* User Search Results */}
+                {showUserSearch && searchQuery && (
+                  <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+                    {filteredUsers.length > 0 ? (
+                      filteredUsers.slice(0, 5).map((user) => (
+                        <button
+                          key={user.id}
+                          type="button"
+                          onClick={() => addMember(user)}
+                          className="w-full px-4 py-3 text-left hover:bg-gray-50 flex items-center gap-3 border-b border-gray-100 last:border-b-0"
+                        >
+                          <div className="w-8 h-8 bg-gray-300 rounded-full flex-shrink-0">
+                            {user.avatar_path && (
+                              <img
+                                src={`http://localhost:8080${user.avatar_path}`}
+                                alt={`${user.first_name} ${user.last_name}`}
+                                className="w-8 h-8 rounded-full object-cover"
+                              />
+                            )}
+                          </div>
+                          <div>
+                            <p className="font-medium text-gray-900">
+                              {user.first_name} {user.last_name}
+                            </p>
+                            <p className="text-sm text-gray-500">{user.email}</p>
+                          </div>
+                        </button>
+                      ))
+                    ) : (
+                      <div className="px-4 py-3 text-gray-500 text-sm">
+                        No users found
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+              
+              <p className="text-sm text-gray-500 mt-1">
+                You can invite members now or add them later. Invited members will receive notifications.
+              </p>
+            </div>
+
+            {/* Preview */}
+            {(formData.name || formData.description) && (
+              <div className="border-t pt-6">
+                <h3 className="text-lg font-medium text-gray-900 mb-4">Preview</h3>
+                <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
+                  <div className="flex items-start gap-3">
+                    <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
+                      <Users className="w-6 h-6 text-blue-600" />
+                    </div>
+                    <div className="flex-1">
+                      <h4 className="font-semibold text-gray-900">
+                        {formData.name || 'Group Name'}
+                      </h4>
+                      <p className="text-gray-600 text-sm mt-1">
+                        {formData.description || 'Group description will appear here...'}
+                      </p>
+                      <div className="flex items-center text-sm text-gray-500 mt-2">
+                        <Users className="w-4 h-4 mr-1" />
+                        <span>1 member</span>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Submit Button */}
+            <div className="flex justify-end gap-4 pt-6 border-t">
+              <Link
+                href="/groups"
+                className="px-6 py-3 text-gray-600 hover:text-gray-900 transition-colors"
+              >
+                Cancel
+              </Link>
+              <button
+                type="submit"
+                disabled={loading || !formData.name.trim() || !formData.description.trim()}
+                className="bg-blue-600 text-white px-8 py-3 rounded-lg hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-2"
+              >
+                {loading ? (
+                  <>
+                    <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-white"></div>
+                    Creating...
+                  </>
+                ) : (
+                  <>
+                    <Users className="w-4 h-4" />
+                    Create Group
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
+  )
+}

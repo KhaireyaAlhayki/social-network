@@ -51,6 +51,9 @@ type Message struct {
 	EventDate  string `json:"event_date,omitempty"`
 	GroupName  string `json:"group_name,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
+	// Sender information for real-time display
+	SenderName   string `json:"sender_name,omitempty"`
+	SenderAvatar string `json:"sender_avatar,omitempty"`
 }
 
 type Notification struct {
@@ -409,6 +412,52 @@ func (c *Client) handlePrivateMessage(msg *Message) {
 }
 
 func (c *Client) handleGroupMessage(msg *Message) {
+	// Check if user is a member of the group
+	isMember, err := c.Hub.GroupRepo.IsMember(msg.GroupID, c.UserID)
+	if err != nil || !isMember {
+		log.Printf("User %s is not a member of group %s", c.UserID, msg.GroupID)
+		return
+	}
+
+	// Get database connection from MessageRepo to fetch sender info
+	// Access the underlying database connection
+	var firstName, lastName string
+	var avatarPath *string
+	query := "SELECT first_name, last_name, avatar_path FROM users WHERE id = ?"
+	
+	// Access the database through the MessageRepo
+	msgRepo := c.Hub.MessageRepo
+	db := msgRepo.GetDB() // We need to add this method to access the db
+	err = db.QueryRow(query, c.UserID).Scan(&firstName, &lastName, &avatarPath)
+	if err != nil {
+		log.Printf("Error fetching sender info: %v", err)
+		// Continue without sender info rather than failing
+		msg.SenderName = "Unknown"
+		msg.SenderAvatar = ""
+	} else {
+		msg.SenderName = firstName + " " + lastName
+		if avatarPath != nil {
+			msg.SenderAvatar = *avatarPath
+		}
+	}
+
+	// Create message in DB first
+	dbMsg := &messages.Message{
+		ID:        uuid.New().String(),
+		SenderID:  msg.SenderID,
+		GroupID:   &msg.GroupID,
+		Content:   msg.Content,
+		CreatedAt: time.Now(),
+	}
+
+	msg.MessageID = dbMsg.ID
+	msg.Timestamp = time.Now().Unix()
+
+	if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
+		log.Printf("Error saving group message: %v", err)
+		return
+	}
+
 	// Send to all group members
 	messageBytes, err := json.Marshal(msg)
 	if err != nil {

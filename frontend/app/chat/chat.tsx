@@ -21,26 +21,50 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [typingUsers, setTypingUsers] = useState<{ [userId: string]: string }>({});
-  const messagesEndRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const hasInitialScrolledRef = useRef(false);
   const [showEmojis, setShowEmojis] = useState(false);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
   
   useEffect(() => {
     if (lastMessage?.type === 'private_message' && 
         (lastMessage.sender_id === recipient.id || lastMessage.sender_id === currentUser.id)) {
-      setMessages(prev => [...prev, {
-        id: lastMessage.id || Date.now().toString(),
-        sender_id: lastMessage.sender_id,
-        content: lastMessage.content,
-        timestamp: lastMessage.timestamp
-      }]);
+      
+      const messageId = lastMessage.message_id || lastMessage.id || Date.now().toString();
+      
+      setMessages(prev => {
+        // Check if message already exists
+        const exists = prev.some(msg => 
+          (msg.id === messageId) || 
+          (msg.sender_id === lastMessage.sender_id && 
+           msg.content === lastMessage.content && 
+           Math.abs(msg.timestamp - lastMessage.timestamp) < 1000) // Within 1 second
+        );
+        
+        if (exists) return prev;
+        
+        return [...prev, {
+          id: messageId,
+          sender_id: lastMessage.sender_id,
+          content: lastMessage.content,
+          timestamp: lastMessage.timestamp
+        }];
+      });
     }
   }, [lastMessage, recipient.id, currentUser.id]);
 
   useEffect(() => {
+    // Reset scroll flag when recipient changes
+    hasInitialScrolledRef.current = false;
+    
     if (recipient && currentUser) {
       fetch(`/api/messages/history?user1=${currentUser.id}&user2=${recipient.id}`)
-        .then(res => res.json())
+        .then(res => {
+          if (!res.ok) {
+            throw new Error(`HTTP error! status: ${res.status}`);
+          }
+          return res.json();
+        })
         .then(data => {
           // Map backend fields to frontend fields
           const mapped = Array.isArray(data) ? data.map((msg: any) => ({
@@ -51,6 +75,20 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
             recipient_id: msg.recipient_id,
           })) : [];
           setMessages(mapped);
+          // Scroll to bottom only once when initially opening chat
+          if (!hasInitialScrolledRef.current) {
+            setTimeout(() => {
+              if (messagesContainerRef.current) {
+                messagesContainerRef.current.scrollTop = messagesContainerRef.current.scrollHeight;
+                hasInitialScrolledRef.current = true;
+              }
+            }, 100);
+          }
+        })
+        .catch(error => {
+          console.error('Failed to fetch message history:', error);
+          // Set empty messages array on error to prevent crash
+          setMessages([]);
         });
     }
   }, [recipient, currentUser]);
@@ -73,19 +111,17 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     }
   }, [lastMessage, currentUser.id, recipient.name]);
 
-  useEffect(() => {
-    if (messagesEndRef.current) {
-      messagesEndRef.current.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages]);
+
 
   // Call onMessageActivity when a new message is sent
   const handleSend = () => {
     if (!input.trim() || !isConnected) return;
 
+    const messageId = `temp_${Date.now()}_${Math.random()}`;
     const newMessage = {
       type: "private_message",
-      id: Date.now().toString(),
+      id: messageId,
+      message_id: messageId,
       sender_id: currentUser.id,
       recipient_id: recipient.id,
       content: input,
@@ -95,28 +131,29 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
 
     send(newMessage);
 
-    // Immediately add the message to the local state for instant feedback
-    setMessages(prev => [
-      ...prev,
-      {
-        ...newMessage,
-      }
-    ]);
-
+    // Add to local state immediately for better UX
+    setMessages(prev => [...prev, {
+      id: messageId,
+      sender_id: currentUser.id,
+      content: input,
+      timestamp: Date.now()
+    }]);
+    
     setInput("");
-    if (onMessageActivity) onMessageActivity(recipient.id);
   };
 
   // Call onMessageActivity when a new message is received
+  const lastProcessedMessageRef = useRef<string | null>(null);
+  
   useEffect(() => {
     if (messages.length > 0 && onMessageActivity) {
       const lastMsg = messages[messages.length - 1];
-      if (lastMsg.sender_id === recipient.id) {
+      if (lastMsg.sender_id === recipient.id && lastMsg.id !== lastProcessedMessageRef.current) {
         onMessageActivity(recipient.id);
+        lastProcessedMessageRef.current = lastMsg.id;
       }
     }
-    
-  }, [messages]);
+  }, [messages, recipient.id, onMessageActivity]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setInput(e.target.value);
@@ -154,7 +191,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
       </div>
 
       {/* Messages container */}
-      <div className="flex-1 overflow-y-auto p-4 space-y-3">
+      <div ref={messagesContainerRef} className="flex-1 overflow-y-auto p-4 space-y-3">
         {messages.length === 0 ? (
           <div className="text-center text-gray-500 py-8">
             Start a new conversation with {recipient.name}

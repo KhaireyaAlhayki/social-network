@@ -2,7 +2,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import api from "../../lib/axios";
-import Link from "next/link";
+import UserProfilePage from "./UserProfilePage";
 
 interface User {
   id: string;
@@ -23,6 +23,8 @@ export default function PeoplePage() {
   const [me, setMe] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
 
   useEffect(() => {
     setLoading(true);
@@ -41,12 +43,42 @@ export default function PeoplePage() {
   if (loading) return <div className="p-8 text-center">Loading...</div>;
   if (error) return <div className="p-8 text-center text-red-500">{error}</div>;
 
-  // Filter out yourself
-  const filteredUsers = users.filter(u => u.id !== me?.id);
+  // If a user is selected, show their profile
+  if (selectedUserId) {
+    return (
+      <UserProfilePage 
+        userId={selectedUserId} 
+        onBack={() => setSelectedUserId(null)} 
+      />
+    );
+  }
+
+  // Filter out yourself and apply search query
+  const filteredUsers = users
+    .filter(u => u.id !== me?.id)
+    .filter(u => {
+      if (!searchQuery.trim()) return true;
+      const query = searchQuery.toLowerCase();
+      const fullName = `${u.first_name} ${u.last_name}`.toLowerCase();
+      const nickname = u.nickname?.toLowerCase() || "";
+      return fullName.includes(query) || nickname.includes(query);
+    });
 
   return (
     <div className="max-w-2xl mx-auto mt-10 px-4">
       <h1 className="text-2xl font-bold mb-6">People</h1>
+      
+      {/* Search Input */}
+      <div className="mb-6">
+        <input
+          type="text"
+          placeholder="Search people by name or nickname..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        />
+      </div>
+      
       <div className="space-y-4">
         {filteredUsers.length === 0 && <div className="text-gray-500">No other users found.</div>}
         {filteredUsers.map(user => (
@@ -59,9 +91,12 @@ export default function PeoplePage() {
               )}
             </div>
             <div className="flex-1">
-              <Link href={`/profile/${user.id}`} className="font-semibold text-blue-600 hover:underline">
+              <button 
+                onClick={() => setSelectedUserId(user.id)}
+                className="font-semibold text-blue-600 hover:underline cursor-pointer"
+              >
                 {user.first_name} {user.last_name}
-              </Link>
+              </button>
               {user.nickname && <span className="ml-2 text-blue-400">@{user.nickname}</span>}
             </div>
             <FollowUserButton userId={user.id} />
@@ -133,7 +168,7 @@ function FollowUserButton({ userId }: { userId: string }) {
     return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Unfollow</button>;
   }
   if (status === "requested") {
-    return <button disabled className="px-3 py-1 bg-yellow-100 rounded">Requested</button>;
+    return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-yellow-100 rounded hover:bg-yellow-200">Cancel Request</button>;
   }
   return <button onClick={handleFollow} disabled={loading || status !== "none"} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Follow</button>;
 }

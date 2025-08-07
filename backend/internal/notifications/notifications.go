@@ -177,7 +177,7 @@ func (r *Repository) CreateGroupInvitationNotification(userID, groupID, groupNam
 		UserID:    userID,
 		Type:      "group_invitation",
 		Title:     "Group Invitation",
-		Content:   inviterName + " invited you to join " + groupName,
+		Content:   inviterName + " requested to join " + groupName,
 		RelatedID: &groupID,
 		IsRead:    false,
 	}

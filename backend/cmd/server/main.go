@@ -32,6 +32,7 @@ type Server struct {
 	postRepo     *posts.Repository
 	groupRepo    *groups.Repository
 	notifRepo    *notifications.Repository
+	messageRepo  *messages.Repository
 	wsHub        *websocket.Hub
 }
 
@@ -67,6 +68,7 @@ func main() {
 		postRepo:     postRepo,
 		groupRepo:    groupRepo,
 		notifRepo:    notifRepo,
+		messageRepo:  messageRepo,
 		wsHub:        wsHub,
 	}
 
@@ -107,15 +109,25 @@ func main() {
 	api.HandleFunc("/posts/{id}", server.handleDeletePost).Methods("DELETE")
 	api.HandleFunc("/posts/{id}/comments", authService.RequireAuth(server.handleCreateComment)).Methods("POST")
 
-	// Group routes
-	api.HandleFunc("/groups", server.handleGetGroups).Methods("GET")
-	api.HandleFunc("/groups", server.handleCreateGroup).Methods("POST")
+	// Group routes - IMPORTANT: Specific routes MUST come before parameterized routes to prevent conflicts
+	api.HandleFunc("/groups", authService.RequireAuth(server.handleGetGroups)).Methods("GET")
+	api.HandleFunc("/groups", authService.RequireAuth(server.handleCreateGroup)).Methods("POST")
+	api.HandleFunc("/groups/my-groups", authService.RequireAuth(server.handleGetMyGroups)).Methods("GET")
+	api.HandleFunc("/groups/invitations", authService.RequireAuth(server.handleGetUserInvitations)).Methods("GET")
+	api.HandleFunc("/groups/invitations/sent", authService.RequireAuth(server.handleGetUserSentInvitations)).Methods("GET")
+	api.HandleFunc("/groups/invitations/{id}/accept", authService.RequireAuth(server.handleAcceptInvitation)).Methods("POST", "OPTIONS")
+	api.HandleFunc("/groups/invitations/{id}/reject", authService.RequireAuth(server.handleRejectInvitation)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{id}", server.handleGetGroup).Methods("GET")
-	api.HandleFunc("/groups/{id}/join", server.handleJoinGroup).Methods("POST")
+	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleJoinGroup)).Methods("POST", "OPTIONS")
+	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleCancelJoinRequest)).Methods("DELETE", "OPTIONS")
+	api.HandleFunc("/groups/{id}/invite", authService.RequireAuth(server.handleInviteToGroup)).Methods("POST")
 	api.HandleFunc("/groups/{id}/members", server.handleGetGroupMembers).Methods("GET")
-	api.HandleFunc("/groups/{id}/posts", server.handleCreateGroupPost).Methods("POST")
-	api.HandleFunc("/groups/{id}/events", server.handleCreateGroupEvent).Methods("POST")
-	api.HandleFunc("/groups/{id}/events/{eventId}/respond", server.handleEventResponse).Methods("POST")
+	api.HandleFunc("/groups/{id}/posts", server.handleGetGroupPosts).Methods("GET")
+	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleCreateGroupPost)).Methods("POST")
+	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleGetGroupMessages)).Methods("GET")
+	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleSendGroupMessage)).Methods("POST")
+	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleCreateGroupEvent)).Methods("POST")
+	api.HandleFunc("/groups/{id}/events/{eventId}/respond", authService.RequireAuth(server.handleEventResponse)).Methods("POST")
 
 	// Notification routes
 	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
@@ -123,10 +135,13 @@ func main() {
 	api.HandleFunc("/notifications/read-all", authService.RequireAuth(server.handleMarkAllNotificationsRead)).Methods("PUT")
 	api.HandleFunc("/all-posts", server.handleGetAllPosts).Methods("GET")
 
+	// Message routes
+	api.HandleFunc("/messages/history", server.handleGetMessages).Methods("GET")
+	api.HandleFunc("/messages", authService.RequireAuth(server.handleSendMessage)).Methods("POST")
+
 	// WebSocket route
 	router.HandleFunc("/ws", server.handleWebSocket)
 	api.HandleFunc("/follows/isFollowing", server.handleIsFollowing).Methods("GET")
-	api.HandleFunc("/messages/history", server.handleGetMessages).Methods("GET")
 
 	// File upload route
 	api.HandleFunc("/upload", authService.RequireAuth(server.handleFileUpload)).Methods("POST")
@@ -181,12 +196,13 @@ func main() {
 
 func Cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Set CORS headers for all requests
 		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:3000")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
-		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Expose-Headers", "Set-Cookie") // ? Required for cookies
-		w.Header().Set("Vary", "Origin")                              // ? Fix for caching issues
+		w.Header().Set("Access-Control-Expose-Headers", "Set-Cookie")
+		w.Header().Set("Vary", "Origin")
 
 		// Handle preflight (OPTIONS) requests
 		if r.Method == http.MethodOptions {
@@ -871,13 +887,31 @@ func (s *Server) handleCreateComment(w http.ResponseWriter, r *http.Request) {
 
 // Group handlers
 func (s *Server) handleGetGroups(w http.ResponseWriter, r *http.Request) {
-	groups, err := s.groupRepo.GetAll()
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	// Get groups visible to the current user based on following relationships and profile privacy
+	groups, err := s.groupRepo.GetVisibleGroups(currentUser.ID)
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get groups")
 		return
 	}
 
 	auth.WriteJSON(w, http.StatusOK, groups)
+}
+
+func (s *Server) handleGetMyGroups(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	// Delegate to groups package handler (following good practices)
+	s.groupRepo.HandleGetUserMemberGroups(w, currentUser.ID)
 }
 
 func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
@@ -921,6 +955,46 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check if current user is a member (if authenticated)
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser != nil {
+		log.Printf("[DEBUG] Checking membership for user %s in group %s", currentUser.ID, groupID)
+		isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+		if err != nil {
+			log.Printf("[DEBUG] Error checking membership: %v", err)
+			// If there's an error checking membership, assume not a member
+			isMember = false
+		} else {
+			log.Printf("[DEBUG] IsMember result: %v", isMember)
+		}
+		
+		// Check for pending join request
+		hasPendingRequest := false
+		if !isMember && currentUser.ID != group.CreatorID {
+			existingInvitation, err := s.groupRepo.GetInvitationByUserAndGroup(currentUser.ID, groupID)
+			if err == nil && existingInvitation != nil && existingInvitation.Status == "pending" {
+				hasPendingRequest = true
+			}
+		}
+
+		// Always add is_member property to response for authenticated users
+		response := map[string]interface{}{
+			"id":                 group.ID,
+			"name":               group.Name,
+			"description":        group.Description,
+			"creator_id":         group.CreatorID,
+			"created_at":         group.CreatedAt,
+			"creator":            group.Creator,
+			"members":            group.Members,
+			"is_member":          isMember,
+			"is_creator":         currentUser.ID == group.CreatorID,
+			"has_pending_request": hasPendingRequest,
+		}
+		auth.WriteJSON(w, http.StatusOK, response)
+		return
+	}
+
+	// Fallback for unauthenticated users
 	auth.WriteJSON(w, http.StatusOK, group)
 }
 
@@ -934,18 +1008,360 @@ func (s *Server) handleJoinGroup(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	groupID := vars["id"]
 
-	member := &groups.Member{
-		GroupID: groupID,
-		UserID:  currentUser.ID,
-		Status:  "pending",
-	}
-
-	if err := s.groupRepo.AddMember(member); err != nil {
-		auth.WriteError(w, http.StatusInternalServerError, "Failed to join group")
+	// Create join request as invitation
+	invitation, err := s.groupRepo.CreateJoinRequest(currentUser.ID, groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
-	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Join request sent"})
+	// Get group details for notification
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group details")
+		return
+	}
+
+	// Send notification to group creator
+	err = s.notifRepo.CreateGroupJoinRequestNotification(
+		group.CreatorID,
+		groupID,
+		group.Name,
+		currentUser.FirstName+" "+currentUser.LastName,
+	)
+	if err != nil {
+		log.Printf("Failed to create join request notification: %v", err)
+	}
+
+	// Send real-time notification via WebSocket
+	notification := map[string]interface{}{
+		"type": "group_join_request",
+		"data": map[string]interface{}{
+			"invitation_id": invitation.ID,
+			"group_id":      groupID,
+			"group_name":    group.Name,
+			"requester":     currentUser.FirstName + " " + currentUser.LastName,
+			"message":       currentUser.FirstName + " " + currentUser.LastName + " requested to join " + group.Name,
+		},
+	}
+	notificationBytes, _ := json.Marshal(notification)
+	s.wsHub.SendToUser(group.CreatorID, notificationBytes)
+
+	auth.WriteJSON(w, http.StatusOK, map[string]interface{}{
+		"message": "Join request sent!",
+		"invitation_id": invitation.ID,
+	})
+}
+
+func (s *Server) handleCancelJoinRequest(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	// Get group details to find the creator
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group details")
+		return
+	}
+
+	// Cancel the join request
+	err = s.groupRepo.CancelJoinRequest(currentUser.ID, groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Delete the related notification for the group creator
+	err = s.notifRepo.DeleteByRelatedID(group.CreatorID, groupID, "group_join_request")
+	if err != nil {
+		log.Printf("Failed to delete join request notification: %v", err)
+		// Don't fail the request if notification deletion fails
+	}
+	
+	// Send real-time WebSocket notification to group creator about cancellation
+	notification := map[string]interface{}{
+		"type": "join_request_cancelled",
+		"data": map[string]interface{}{
+			"group_id":   group.ID,
+			"group_name": group.Name,
+			"requester":  currentUser.FirstName + " " + currentUser.LastName,
+			"message":    currentUser.FirstName + " " + currentUser.LastName + " cancelled their request to join " + group.Name,
+		},
+	}
+	notificationBytes, _ := json.Marshal(notification)
+	s.wsHub.SendToUser(group.CreatorID, notificationBytes) // Send to group creator
+
+	auth.WriteJSON(w, http.StatusOK, map[string]string{
+		"message": "Join request cancelled!",
+	})
+}
+
+func (s *Server) handleInviteToGroup(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	var req struct {
+		UserID string `json:"user_id"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.UserID == "" {
+		auth.WriteError(w, http.StatusBadRequest, "User ID is required")
+		return
+	}
+
+	// Check if the current user is a member of the group (and has permission to invite)
+	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to check group membership")
+		return
+	}
+
+	if !isMember {
+		auth.WriteError(w, http.StatusForbidden, "You must be a member of the group to invite others")
+		return
+	}
+
+	// Check if the user is already a member
+	isAlreadyMember, err := s.groupRepo.IsMember(groupID, req.UserID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to check user membership")
+		return
+	}
+
+	if isAlreadyMember {
+		auth.WriteError(w, http.StatusBadRequest, "User is already a member of this group")
+		return
+	}
+
+	// Create the invitation
+	invitation := &groups.GroupInvitation{
+		ID:        fmt.Sprintf("%d", time.Now().UnixNano()),
+		GroupID:   groupID,
+		InviterID: currentUser.ID,
+		InviteeID: req.UserID,
+		Status:    "pending",
+		CreatedAt: time.Now(),
+	}
+
+	if err := s.groupRepo.CreateInvitation(invitation); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to create invitation")
+		return
+	}
+
+	// Get group info for notification
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group info")
+		return
+	}
+
+	// Create notification
+	if err := s.notifRepo.CreateGroupInvitationNotification(req.UserID, groupID, group.Name, currentUser.FirstName+" "+currentUser.LastName); err != nil {
+		log.Printf("Failed to create invitation notification: %v", err)
+	}
+
+	// Send WebSocket notification
+	notification := websocket.Message{
+		Type: "group_invite",
+		Data: map[string]interface{}{
+			"group_id":   groupID,
+			"group_name": group.Name,
+			"inviter":    currentUser.FirstName + " " + currentUser.LastName,
+			"message":    currentUser.FirstName + " " + currentUser.LastName + " invited you to join " + group.Name,
+		},
+	}
+	notificationBytes, _ := json.Marshal(notification)
+	s.wsHub.SendToUser(req.UserID, notificationBytes)
+
+	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation sent successfully"})
+}
+
+func (s *Server) handleGetUserInvitations(w http.ResponseWriter, r *http.Request) {
+	log.Println("[DEBUG] handleGetUserInvitations called")
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		log.Println("[DEBUG] No user in context - unauthorized")
+		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	log.Printf("[DEBUG] Getting invitations for user: %s", currentUser.ID)
+	invitations, err := s.groupRepo.GetInvitationsByUserID(currentUser.ID)
+	if err != nil {
+		log.Printf("[DEBUG] Error getting invitations: %v", err)
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get invitations")
+		return
+	}
+
+	log.Printf("[DEBUG] Returning %d invitations", len(invitations))
+	auth.WriteJSON(w, http.StatusOK, invitations)
+}
+
+func (s *Server) handleGetUserSentInvitations(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	invitations, err := s.groupRepo.GetSentInvitationsByUserID(currentUser.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get sent invitations")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, invitations)
+}
+
+func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	vars := mux.Vars(r)
+	invitationID := vars["id"]
+
+	// Get invitation details to determine if it's a join request or regular invitation
+	invitation, err := s.groupRepo.GetInvitationByID(invitationID)
+	if err != nil {
+		auth.WriteError(w, http.StatusNotFound, "Invitation not found")
+		return
+	}
+
+	// For join requests: inviter wants to join, invitee (current user) is the group creator
+	// For regular invitations: inviter invites, invitee (current user) accepts
+	if invitation.InviteeID == currentUser.ID {
+		// This is either a regular invitation or the current user is the group creator accepting a join request
+		if err := s.groupRepo.AcceptInvitationAsCreator(invitationID, currentUser.ID); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
+			return
+		}
+		
+		// Send notification to the user who requested to join
+		if invitation.InviterID != currentUser.ID {
+			// This is a join request - notify the requester that they were accepted
+			group, _ := s.groupRepo.GetByID(invitation.GroupID)
+			requester, _ := s.userRepo.GetByID(invitation.InviterID)
+			
+			// Send database notification to requester
+			err = s.notifRepo.CreateGroupJoinRequestNotification(
+				invitation.InviterID,
+				invitation.GroupID,
+				group.Name,
+				"Your request to join "+group.Name+" was accepted!",
+			)
+			if err != nil {
+				log.Printf("Failed to create acceptance notification: %v", err)
+			}
+			
+			// Send real-time WebSocket notification to requester
+			requesterNotification := map[string]interface{}{
+				"type": "join_request_accepted",
+				"data": map[string]interface{}{
+					"group_id":   group.ID,
+					"group_name": group.Name,
+					"message":    "Your request to join " + group.Name + " was accepted!",
+				},
+			}
+			requesterNotificationBytes, _ := json.Marshal(requesterNotification)
+			s.wsHub.SendToUser(invitation.InviterID, requesterNotificationBytes) // Send to requester
+			
+			// Send real-time WebSocket notification to group creator
+			creatorNotification := map[string]interface{}{
+				"type": "member_joined",
+				"data": map[string]interface{}{
+					"group_id":   group.ID,
+					"group_name": group.Name,
+					"member":     requester.FirstName + " " + requester.LastName,
+					"message":    requester.FirstName + " " + requester.LastName + " is now a member of " + group.Name,
+				},
+			}
+			creatorNotificationBytes, _ := json.Marshal(creatorNotification)
+			s.wsHub.SendToUser(currentUser.ID, creatorNotificationBytes) // Send to group creator
+		}
+	} else {
+		// This is a regular invitation where current user is accepting
+		if err := s.groupRepo.AcceptInvitation(invitationID, currentUser.ID); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
+			return
+		}
+	}
+
+	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation accepted successfully"})
+}
+
+func (s *Server) handleRejectInvitation(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
+		return
+	}
+
+	vars := mux.Vars(r)
+	invitationID := vars["id"]
+
+	// Get invitation details to determine if it's a join request or regular invitation
+	invitation, err := s.groupRepo.GetInvitationByID(invitationID)
+	if err != nil {
+		auth.WriteError(w, http.StatusNotFound, "Invitation not found")
+		return
+	}
+
+	// Decline the invitation
+	if err := s.groupRepo.DeclineInvitation(invitationID, currentUser.ID); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to reject invitation")
+		return
+	}
+
+	// Send rejection notification to the user who requested to join
+	if invitation.InviteeID == currentUser.ID && invitation.InviterID != currentUser.ID {
+		// This is a join request being rejected by the group creator
+		group, _ := s.groupRepo.GetByID(invitation.GroupID)
+		
+		// Send database notification
+		err = s.notifRepo.CreateGroupJoinRequestNotification(
+			invitation.InviterID,
+			invitation.GroupID,
+			group.Name,
+			"Your request to join "+group.Name+" was rejected",
+		)
+		if err != nil {
+			log.Printf("Failed to create rejection notification: %v", err)
+		}
+		
+		// Send real-time WebSocket notification to requester
+		notification := map[string]interface{}{
+			"type": "join_request_rejected",
+			"data": map[string]interface{}{
+				"group_id":   group.ID,
+				"group_name": group.Name,
+				"message":    "Your request to join " + group.Name + " was rejected",
+			},
+		}
+		notificationBytes, _ := json.Marshal(notification)
+		s.wsHub.SendToUser(invitation.InviterID, notificationBytes) // Send to requester
+	}
+
+	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation rejected successfully"})
 }
 
 func (s *Server) handleGetGroupMembers(w http.ResponseWriter, r *http.Request) {
@@ -959,6 +1375,19 @@ func (s *Server) handleGetGroupMembers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auth.WriteJSON(w, http.StatusOK, members)
+}
+
+func (s *Server) handleGetGroupPosts(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	posts, err := s.groupRepo.GetPostsByGroupID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group posts")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, posts)
 }
 
 func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
@@ -1087,6 +1516,181 @@ func (s *Server) handleEventResponse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	auth.WriteJSON(w, http.StatusCreated, response)
+}
+
+// Group message handlers
+func (s *Server) handleGetGroupMessages(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	// Check if user is member of the group
+	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+	if err != nil || !isMember {
+		auth.WriteError(w, http.StatusForbidden, "Not a member of this group")
+		return
+	}
+
+	messages, err := s.groupRepo.GetGroupMessages(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group messages")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, messages)
+}
+
+func (s *Server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	// Check if user is member of the group
+	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
+	if err != nil || !isMember {
+		auth.WriteError(w, http.StatusForbidden, "Not a member of this group")
+		return
+	}
+
+	var req struct {
+		Content string `json:"content"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Content == "" {
+		auth.WriteError(w, http.StatusBadRequest, "Message content cannot be empty")
+		return
+	}
+
+	message := &groups.GroupMessage{
+		SenderID: currentUser.ID,
+		GroupID:  groupID,
+		Content:  req.Content,
+	}
+
+	if err := s.groupRepo.CreateGroupMessage(message); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to send message")
+		return
+	}
+
+	// Get sender info for WebSocket broadcast
+	message.SenderName = currentUser.FirstName + " " + currentUser.LastName
+	log.Printf("[DEBUG] Setting sender name: '%s' (FirstName: '%s', LastName: '%s')", message.SenderName, currentUser.FirstName, currentUser.LastName)
+	if currentUser.AvatarPath != nil {
+		message.SenderAvatar = *currentUser.AvatarPath
+	}
+
+	// Send WebSocket notification to group members - FIXED to include sender info
+	senderName := currentUser.FirstName + " " + currentUser.LastName
+	senderAvatar := ""
+	if currentUser.AvatarPath != nil {
+		senderAvatar = *currentUser.AvatarPath
+	}
+	
+	notification := map[string]interface{}{
+		"type":          "group_message",
+		"group_id":      groupID,
+		"message_id":    message.ID,
+		"sender_id":     message.SenderID,
+		"sender_name":   senderName,
+		"sender_avatar": senderAvatar,
+		"content":       message.Content,
+		"timestamp":     message.CreatedAt.Unix(),
+	}
+	log.Printf("[DEBUG] FIXED WebSocket - sender_name: '%s', sender_avatar: '%s'", senderName, senderAvatar)
+	notificationBytes, _ := json.Marshal(notification)
+
+	// Get all group members to broadcast to
+	members, err := s.groupRepo.GetMembersByGroupID(groupID)
+	if err == nil {
+		for _, member := range members {
+			s.wsHub.SendToUser(member.UserID, notificationBytes)
+		}
+	}
+
+	auth.WriteJSON(w, http.StatusCreated, message)
+}
+
+// handleSendMessage handles sending direct messages between individual users
+func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	var req struct {
+		RecipientID string `json:"recipient_id"`
+		Content     string `json:"content"`
+	}
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+
+	if req.Content == "" {
+		auth.WriteError(w, http.StatusBadRequest, "Message content cannot be empty")
+		return
+	}
+
+	if req.RecipientID == "" {
+		auth.WriteError(w, http.StatusBadRequest, "Recipient ID cannot be empty")
+		return
+	}
+
+	// Create message
+	message := &messages.Message{
+		SenderID:    currentUser.ID,
+		RecipientID: &req.RecipientID,
+		Content:     req.Content,
+	}
+
+	if err := s.messageRepo.Create(message); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to send message")
+		return
+	}
+
+	// Get sender info for WebSocket broadcast
+	senderName := currentUser.FirstName + " " + currentUser.LastName
+	senderAvatar := ""
+	if currentUser.AvatarPath != nil {
+		senderAvatar = *currentUser.AvatarPath
+	}
+
+	// Send WebSocket notification to recipient
+	notification := map[string]interface{}{
+		"type":          "message",
+		"message_id":    message.ID,
+		"sender_id":     message.SenderID,
+		"sender_name":   senderName,
+		"sender_avatar": senderAvatar,
+		"recipient_id":  req.RecipientID,
+		"content":       message.Content,
+		"timestamp":     message.CreatedAt.Unix(),
+	}
+	notificationBytes, _ := json.Marshal(notification)
+
+	// Send to recipient
+	s.wsHub.SendToUser(req.RecipientID, notificationBytes)
+	// Also send to sender for real-time update
+	s.wsHub.SendToUser(currentUser.ID, notificationBytes)
+
+	auth.WriteJSON(w, http.StatusCreated, message)
 }
 
 // Notification handlers

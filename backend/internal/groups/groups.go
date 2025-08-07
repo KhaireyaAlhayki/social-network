@@ -2,21 +2,25 @@ package groups
 
 import (
 	"database/sql"
+	"log"
 	"time"
 
 	"github.com/google/uuid"
 )
 
 type Group struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Description string    `json:"description"`
-	CreatorID   string    `json:"creator_id"`
-	CreatedAt   time.Time `json:"created_at"`
-	Creator     *User     `json:"creator,omitempty"`
-	Members     []*Member `json:"members,omitempty"`
-	Posts       []*Post   `json:"posts,omitempty"`
-	Events      []*Event  `json:"events,omitempty"`
+	ID                 string    `json:"id"`
+	Name               string    `json:"name"`
+	Description        string    `json:"description"`
+	CreatorID          string    `json:"creator_id"`
+	CreatedAt          time.Time `json:"created_at"`
+	Creator            *User     `json:"creator,omitempty"`
+	Members            []*Member `json:"members,omitempty"`
+	Posts              []*Post   `json:"posts,omitempty"`
+	Events             []*Event  `json:"events,omitempty"`
+	IsMember           bool      `json:"is_member"`
+	HasPendingRequest  bool      `json:"has_pending_request"`
+	MemberCount        int       `json:"member_count"`
 }
 
 type Member struct {
@@ -64,6 +68,18 @@ type User struct {
 	AvatarPath *string `json:"avatar_path,omitempty"`
 }
 
+type GroupInvitation struct {
+	ID        string    `json:"id"`
+	GroupID   string    `json:"group_id"`
+	InviterID string    `json:"inviter_id"`
+	InviteeID string    `json:"invitee_id"`
+	Status    string    `json:"status"` // pending, accepted, declined
+	CreatedAt time.Time `json:"created_at"`
+	Group     *Group    `json:"group,omitempty"`
+	Inviter   *User     `json:"inviter,omitempty"`
+	Invitee   *User     `json:"invitee,omitempty"`
+}
+
 type Repository struct {
 	db *sql.DB
 }
@@ -88,14 +104,16 @@ func (r *Repository) Create(group *Group) error {
 	}
 
 	// Add creator as accepted member
-	member := &Member{
-		GroupID:   group.ID,
-		UserID:    group.CreatorID,
-		Status:    "accepted",
-		CreatedAt: time.Now(),
-	}
-
-	return r.AddMember(member)
+	memberID := uuid.New().String()
+	createdAt := time.Now()
+	
+	memberQuery := `
+		INSERT INTO group_members (id, group_id, user_id, status, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`
+	
+	_, err = r.db.Exec(memberQuery, memberID, group.ID, group.CreatorID, "accepted", createdAt)
+	return err
 }
 
 func (r *Repository) GetByID(id string) (*Group, error) {
@@ -133,9 +151,16 @@ func (r *Repository) GetByID(id string) (*Group, error) {
 func (r *Repository) GetAll() ([]*Group, error) {
 	query := `
 		SELECT g.id, g.name, g.description, g.creator_id, g.created_at,
-		       u.id, u.first_name, u.last_name, u.avatar_path
+		       u.id, u.first_name, u.last_name, u.avatar_path,
+		       COALESCE(member_counts.count, 0) as member_count
 		FROM groups g
 		JOIN users u ON g.creator_id = u.id
+		LEFT JOIN (
+			SELECT group_id, COUNT(*) as count
+			FROM group_members
+			WHERE status = 'accepted'
+			GROUP BY group_id
+		) member_counts ON g.id = member_counts.group_id
 		ORDER BY g.created_at DESC
 	`
 
@@ -153,6 +178,7 @@ func (r *Repository) GetAll() ([]*Group, error) {
 		err := rows.Scan(
 			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
 			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+			&group.MemberCount,
 		)
 		if err != nil {
 			return nil, err
@@ -165,13 +191,89 @@ func (r *Repository) GetAll() ([]*Group, error) {
 	return groups, nil
 }
 
+// GroupMessage represents a message in a group chat
+type GroupMessage struct {
+	ID        string    `json:"id"`
+	SenderID  string    `json:"sender_id"`
+	GroupID   string    `json:"group_id"`
+	Content   string    `json:"content"`
+	CreatedAt time.Time `json:"created_at"`
+	// Sender information
+	SenderName   string `json:"sender_name"`
+	SenderAvatar string `json:"sender_avatar"`
+}
+
+// CreateGroupMessage creates a new message in a group
+func (r *Repository) CreateGroupMessage(message *GroupMessage) error {
+	message.ID = uuid.New().String()
+	message.CreatedAt = time.Now()
+
+	query := `
+		INSERT INTO messages (id, sender_id, group_id, content, created_at)
+		VALUES (?, ?, ?, ?, ?)
+	`
+	_, err := r.db.Exec(query, message.ID, message.SenderID, message.GroupID, message.Content, message.CreatedAt)
+	return err
+}
+
+// GetGroupMessages retrieves all messages for a specific group
+func (r *Repository) GetGroupMessages(groupID string) ([]*GroupMessage, error) {
+	query := `
+		SELECT m.id, m.sender_id, m.group_id, m.content, m.created_at,
+		       u.first_name, u.last_name, u.avatar_path
+		FROM messages m
+		JOIN users u ON m.sender_id = u.id
+		WHERE m.group_id = ?
+		ORDER BY m.created_at ASC
+	`
+	rows, err := r.db.Query(query, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var messages []*GroupMessage
+	for rows.Next() {
+		message := &GroupMessage{}
+		var firstName, lastName, avatarPath sql.NullString
+
+		err := rows.Scan(
+			&message.ID, &message.SenderID, &message.GroupID, &message.Content, &message.CreatedAt,
+			&firstName, &lastName, &avatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		// Build sender name
+		message.SenderName = firstName.String
+		if lastName.Valid {
+			message.SenderName += " " + lastName.String
+		}
+		if avatarPath.Valid {
+			message.SenderAvatar = avatarPath.String
+		}
+
+		messages = append(messages, message)
+	}
+
+	return messages, nil
+}
+
 func (r *Repository) GetByUserID(userID string) ([]*Group, error) {
 	query := `
 		SELECT g.id, g.name, g.description, g.creator_id, g.created_at,
-		       u.id, u.first_name, u.last_name, u.avatar_path
+		       u.id, u.first_name, u.last_name, u.avatar_path,
+		       COALESCE(member_counts.count, 0) as member_count
 		FROM groups g
 		JOIN users u ON g.creator_id = u.id
 		JOIN group_members gm ON g.id = gm.group_id
+		LEFT JOIN (
+			SELECT group_id, COUNT(*) as count
+			FROM group_members
+			WHERE status = 'accepted'
+			GROUP BY group_id
+		) member_counts ON g.id = member_counts.group_id
 		WHERE gm.user_id = ? AND gm.status = 'accepted'
 		ORDER BY g.created_at DESC
 	`
@@ -190,6 +292,7 @@ func (r *Repository) GetByUserID(userID string) ([]*Group, error) {
 		err := rows.Scan(
 			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
 			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+			&group.MemberCount,
 		)
 		if err != nil {
 			return nil, err
@@ -520,6 +623,221 @@ func (r *Repository) GetEventResponses(eventID string) ([]*EventResponse, error)
 	return responses, nil
 }
 
+// Invitation methods
+func (r *Repository) CreateInvitation(invitation *GroupInvitation) error {
+	invitation.ID = uuid.New().String()
+	invitation.CreatedAt = time.Now()
+
+	log.Printf("[DEBUG] Creating invitation: ID=%s, GroupID=%s, InviterID=%s, InviteeID=%s, Status=%s", 
+		invitation.ID, invitation.GroupID, invitation.InviterID, invitation.InviteeID, invitation.Status)
+	
+	query := `
+		INSERT INTO group_invitations (id, group_id, inviter_id, invitee_id, status, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`
+
+	_, err := r.db.Exec(query, invitation.ID, invitation.GroupID, invitation.InviterID, invitation.InviteeID, invitation.Status, invitation.CreatedAt)
+	if err != nil {
+		log.Printf("[ERROR] Failed to create invitation: %v", err)
+		return err
+	}
+	
+	log.Printf("[DEBUG] Invitation created successfully: ID=%s", invitation.ID)
+	return nil
+}
+
+func (r *Repository) AcceptInvitation(invitationID, userID string) error {
+	// First, update the invitation status
+	query := `
+		UPDATE group_invitations 
+		SET status = 'accepted' 
+		WHERE id = ? AND invitee_id = ? AND status = 'pending'
+	`
+
+	result, err := r.db.Exec(query, invitationID, userID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return &GroupError{Message: "Invitation not found or already processed"}
+	}
+
+	// Get the group ID from the invitation
+	var groupID string
+	err = r.db.QueryRow("SELECT group_id FROM group_invitations WHERE id = ?", invitationID).Scan(&groupID)
+	if err != nil {
+		return err
+	}
+
+	// Add user as accepted member
+	member := &Member{
+		GroupID:   groupID,
+		UserID:    userID,
+		Status:    "accepted",
+		CreatedAt: time.Now(),
+	}
+
+	return r.AddMember(member)
+}
+
+func (r *Repository) DeclineInvitation(invitationID, userID string) error {
+	query := `
+		UPDATE group_invitations 
+		SET status = 'declined' 
+		WHERE id = ? AND invitee_id = ? AND status = 'pending'
+	`
+
+	result, err := r.db.Exec(query, invitationID, userID)
+	if err != nil {
+		return err
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+
+	if rowsAffected == 0 {
+		return &GroupError{Message: "Invitation not found or already processed"}
+	}
+
+	return nil
+}
+
+func (r *Repository) GetInvitationsByGroupID(groupID string) ([]*GroupInvitation, error) {
+	query := `
+		SELECT gi.id, gi.group_id, gi.inviter_id, gi.invitee_id, gi.status, gi.created_at,
+		       inviter.id, inviter.first_name, inviter.last_name, inviter.avatar_path,
+		       invitee.id, invitee.first_name, invitee.last_name, invitee.avatar_path
+		FROM group_invitations gi
+		JOIN users inviter ON gi.inviter_id = inviter.id
+		JOIN users invitee ON gi.invitee_id = invitee.id
+		WHERE gi.group_id = ?
+		ORDER BY gi.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var invitations []*GroupInvitation
+	for rows.Next() {
+		invitation := &GroupInvitation{}
+		inviter := &User{}
+		invitee := &User{}
+
+		err := rows.Scan(
+			&invitation.ID, &invitation.GroupID, &invitation.InviterID, &invitation.InviteeID, &invitation.Status, &invitation.CreatedAt,
+			&inviter.ID, &inviter.FirstName, &inviter.LastName, &inviter.AvatarPath,
+			&invitee.ID, &invitee.FirstName, &invitee.LastName, &invitee.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		invitation.Inviter = inviter
+		invitation.Invitee = invitee
+		invitations = append(invitations, invitation)
+	}
+
+	return invitations, nil
+}
+
+// GetInvitationsByUserID gets all invitations received by a user (all statuses)
+func (r *Repository) GetInvitationsByUserID(userID string) ([]*GroupInvitation, error) {
+	log.Printf("[DEBUG] Fetching invitations for user: %s", userID)
+	
+	query := `
+		SELECT gi.id, gi.group_id, gi.inviter_id, gi.invitee_id, gi.status, gi.created_at,
+		       g.id, g.name, g.description, g.creator_id, g.created_at,
+		       inviter.id, inviter.first_name, inviter.last_name, inviter.avatar_path
+		FROM group_invitations gi
+		JOIN groups g ON gi.group_id = g.id
+		JOIN users inviter ON gi.inviter_id = inviter.id
+		WHERE gi.invitee_id = ?
+		ORDER BY gi.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var invitations []*GroupInvitation
+	for rows.Next() {
+		invitation := &GroupInvitation{}
+		group := &Group{}
+		inviter := &User{}
+
+		err := rows.Scan(
+			&invitation.ID, &invitation.GroupID, &invitation.InviterID, &invitation.InviteeID, &invitation.Status, &invitation.CreatedAt,
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&inviter.ID, &inviter.FirstName, &inviter.LastName, &inviter.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		invitation.Group = group
+		invitation.Inviter = inviter
+		invitations = append(invitations, invitation)
+	}
+
+	log.Printf("[DEBUG] Found %d invitations for user %s", len(invitations), userID)
+	return invitations, nil
+}
+
+// GetSentInvitationsByUserID gets all invitations sent by a user (all statuses)
+func (r *Repository) GetSentInvitationsByUserID(userID string) ([]*GroupInvitation, error) {
+	query := `
+		SELECT gi.id, gi.group_id, gi.inviter_id, gi.invitee_id, gi.status, gi.created_at,
+		       g.id, g.name, g.description, g.creator_id, g.created_at,
+		       invitee.id, invitee.first_name, invitee.last_name, invitee.avatar_path
+		FROM group_invitations gi
+		JOIN groups g ON gi.group_id = g.id
+		JOIN users invitee ON gi.invitee_id = invitee.id
+		WHERE gi.inviter_id = ?
+		ORDER BY gi.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var invitations []*GroupInvitation
+	for rows.Next() {
+		invitation := &GroupInvitation{}
+		group := &Group{}
+		invitee := &User{}
+
+		err := rows.Scan(
+			&invitation.ID, &invitation.GroupID, &invitation.InviterID, &invitation.InviteeID, &invitation.Status, &invitation.CreatedAt,
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&invitee.ID, &invitee.FirstName, &invitee.LastName, &invitee.AvatarPath,
+		)
+		if err != nil {
+			return nil, err
+		}
+
+		invitation.Group = group
+		invitation.Invitee = invitee
+		invitations = append(invitations, invitation)
+	}
+
+	return invitations, nil
+}
+
 // Error types
 var (
 	ErrMemberRequestNotFound = &GroupError{Message: "Member request not found"}
@@ -532,4 +850,169 @@ type GroupError struct {
 
 func (e *GroupError) Error() string {
 	return e.Message
+}
+
+// GetVisibleGroups returns groups visible to the current user based on following relationships and profile privacy
+func (r *Repository) GetVisibleGroups(currentUserID string) ([]*Group, error) {
+	query := `
+		SELECT DISTINCT g.id, g.name, g.description, g.creator_id, g.created_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path,
+		       CASE WHEN gm.user_id IS NOT NULL THEN 1 ELSE 0 END as is_member,
+		       CASE WHEN gi.id IS NOT NULL AND gi.status = 'pending' THEN 1 ELSE 0 END as has_pending_request,
+		       COALESCE(member_counts.count, 0) as member_count
+		FROM groups g
+		JOIN users u ON g.creator_id = u.id
+		LEFT JOIN group_members gm ON g.id = gm.group_id AND gm.user_id = ? AND gm.status = 'accepted'
+		LEFT JOIN group_invitations gi ON g.id = gi.group_id AND gi.inviter_id = ? AND gi.status = 'pending'
+		LEFT JOIN (
+			SELECT group_id, COUNT(*) as count
+			FROM group_members
+			WHERE status = 'accepted'
+			GROUP BY group_id
+		) member_counts ON g.id = member_counts.group_id
+		WHERE 
+			-- Exclude groups where user is already a member
+			gm.user_id IS NULL
+			AND (
+				-- Always show groups created by the current user
+				g.creator_id = ?
+				OR
+				-- Show groups from users with public profiles that current user follows
+				(u.is_public = 1 AND EXISTS (
+					SELECT 1 FROM followers f 
+					WHERE f.follower_id = ? AND f.following_id = g.creator_id AND f.status = 'accepted'
+				))
+				OR
+				-- Show groups from users with private profiles that mutually follow each other
+				(u.is_public = 0 AND EXISTS (
+					SELECT 1 FROM followers f1 
+					WHERE f1.follower_id = ? AND f1.following_id = g.creator_id AND f1.status = 'accepted'
+				) AND EXISTS (
+					SELECT 1 FROM followers f2 
+					WHERE f2.follower_id = g.creator_id AND f2.following_id = ? AND f2.status = 'accepted'
+				))
+			)
+		ORDER BY g.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, currentUserID, currentUserID, currentUserID, currentUserID, currentUserID, currentUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var groups []*Group
+	for rows.Next() {
+		group := &Group{}
+		user := &User{}
+		var isMember, hasPendingRequest int
+
+		err := rows.Scan(
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+			&isMember, &hasPendingRequest, &group.MemberCount,
+		)
+
+		if err != nil {
+			return nil, err
+		}
+
+		group.Creator = user
+		group.IsMember = isMember == 1
+		group.HasPendingRequest = hasPendingRequest == 1
+		groups = append(groups, group)
+	}
+
+	return groups, nil
+}
+
+// CreateJoinRequest creates a join request (invitation) from a user to join a group
+// The user becomes the "inviter" and the group creator becomes the "invitee" who needs to approve
+func (r *Repository) CreateJoinRequest(userID, groupID string) (*GroupInvitation, error) {
+	// First, get the group to find the creator
+	group, err := r.GetByID(groupID)
+	if err != nil {
+		return nil, err
+	}
+
+	// Check if user is already a member
+	isMember, err := r.IsMember(groupID, userID)
+	if err != nil {
+		return nil, err
+	}
+	if isMember {
+		return nil, &GroupError{Message: "User is already a member of this group"}
+	}
+
+	// Check if a join request already exists
+	log.Printf("[DEBUG] Checking for existing invitation: userID=%s, groupID=%s", userID, groupID)
+	existingInvitation, err := r.GetInvitationByUserAndGroup(userID, groupID)
+	log.Printf("[DEBUG] GetInvitationByUserAndGroup result: invitation=%+v, err=%v", existingInvitation, err)
+	if err == nil && existingInvitation != nil {
+		if existingInvitation.Status == "pending" {
+			return nil, &GroupError{Message: "Join request already pending"}
+		}
+		// If previous request was declined, reuse the existing invitation
+		if existingInvitation.Status == "declined" {
+			log.Printf("[DEBUG] Found declined invitation, updating to pending: ID=%s", existingInvitation.ID)
+			// Update the existing invitation to pending status
+			query := `UPDATE group_invitations SET status = 'pending', created_at = ? WHERE id = ?`
+			_, err := r.db.Exec(query, time.Now(), existingInvitation.ID)
+			if err != nil {
+				log.Printf("[ERROR] Failed to update invitation: %v", err)
+				return nil, err
+			}
+			log.Printf("[DEBUG] Successfully updated invitation to pending: ID=%s", existingInvitation.ID)
+			// Return the updated invitation
+			existingInvitation.Status = "pending"
+			existingInvitation.CreatedAt = time.Now()
+			return existingInvitation, nil
+		}
+	}
+
+	// Create new join request as invitation
+	// User requesting to join is the "inviter", group creator is the "invitee"
+	invitation := &GroupInvitation{
+		ID:        uuid.New().String(),
+		GroupID:   groupID,
+		InviterID: userID,        // User requesting to join
+		InviteeID: group.CreatorID, // Group creator who needs to approve
+		Status:    "pending",
+		CreatedAt: time.Now(),
+	}
+
+	err = r.CreateInvitation(invitation)
+	if err != nil {
+		return nil, err
+	}
+
+	return invitation, nil
+}
+
+// GetInvitationByUserAndGroup checks if there's an existing invitation between user and group
+func (r *Repository) GetInvitationByUserAndGroup(userID, groupID string) (*GroupInvitation, error) {
+	query := `
+		SELECT id, group_id, inviter_id, invitee_id, status, created_at
+		FROM group_invitations
+		WHERE (inviter_id = ? OR invitee_id = ?) AND group_id = ?
+		ORDER BY created_at DESC
+		LIMIT 1
+	`
+
+	row := r.db.QueryRow(query, userID, userID, groupID)
+	invitation := &GroupInvitation{}
+
+	err := row.Scan(
+		&invitation.ID, &invitation.GroupID, &invitation.InviterID,
+		&invitation.InviteeID, &invitation.Status, &invitation.CreatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, nil // No invitation found
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return invitation, nil
 }

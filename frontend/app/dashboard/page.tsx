@@ -1,12 +1,13 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import api from '../../lib/axios';
 import toast from 'react-hot-toast';
 import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide-react';
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
+import GroupsPage from '../groups/page';
 import React, { useRef } from 'react';
 import Link from 'next/link';
 import { WebSocketProvider, useWebSocket } from '../../lib/useWebSocket';
@@ -27,17 +28,17 @@ interface User {
 interface Follower {
   id: string;
   follower: User;
-  // other fields can be added if needed
 }
 
-export default function DashboardPage() {
+function DashboardContent() {
   // All hooks at the top
+  const { lastMessage } = useWebSocket(); // Get WebSocket message
   const [chatState, setChatState] = useState<{
     isOpen: boolean;
     recipient: ChatUser | null;
     showUserList: boolean;
-  }>({ 
-    isOpen: false, 
+  }>({
+    isOpen: false,
     recipient: null,
     showUserList: true
   });
@@ -46,7 +47,7 @@ export default function DashboardPage() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people'>('home');
+  const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups'>('home');
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
   const [privacy, setPrivacy] = useState<'public' | 'almost_private' | 'private'>('public');
@@ -59,7 +60,7 @@ export default function DashboardPage() {
   const [feedLoading, setFeedLoading] = useState(true);
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
 
-  // All useEffect hooks
+
   useEffect(() => {
     checkAuth();
     fetchPosts();
@@ -81,6 +82,37 @@ export default function DashboardPage() {
       });
     }
   }, [user]);
+
+  // Handle WebSocket messages for real-time updates
+  useEffect(() => {
+    if (!lastMessage || !user) return;
+
+    // Handle eligible users updates in real-time
+    if (lastMessage.type === 'eligible_users_update') {
+      console.log('Received eligible users update via WebSocket');
+      
+      // Refresh eligible users list immediately
+      fetchEligibleUsers(user.id).then(users => {
+        setEligibleUsers(users as ChatUser[]);
+        console.log('Eligible users list updated in real-time');
+      }).catch(error => {
+        console.error('Error refreshing eligible users:', error);
+      });
+    }
+    
+    // Legacy support for other message types
+    if (lastMessage.type === 'user_registered' || 
+        lastMessage.type === 'follow_relationship_changed') {
+      console.log('Received legacy real-time update:', lastMessage.type);
+      
+      // Refresh eligible users list
+      fetchEligibleUsers(user.id).then(users => {
+        setEligibleUsers(users as ChatUser[]);
+      }).catch(error => {
+        console.error('Error refreshing eligible users:', error);
+      });
+    }
+  }, [lastMessage, user]);
 
   // Auto-refresh posts every 10 seconds for smooth updates
   useEffect(() => {
@@ -219,14 +251,16 @@ export default function DashboardPage() {
   };
 
   // Order eligible users by recency
-  const orderedEligibleUsers = [...eligibleUsers].sort((a, b) => {
-    const aIdx = recentConversations.indexOf(a.id);
-    const bIdx = recentConversations.indexOf(b.id);
-    if (aIdx === -1 && bIdx === -1) return 0;
-    if (aIdx === -1) return 1;
-    if (bIdx === -1) return -1;
-    return aIdx - bIdx;
-  });
+  const orderedEligibleUsers = useMemo(() => {
+    return [...eligibleUsers].sort((a, b) => {
+      const aIdx = recentConversations.indexOf(a.id);
+      const bIdx = recentConversations.indexOf(b.id);
+      if (aIdx === -1 && bIdx === -1) return 0;
+      if (aIdx === -1) return 1;
+      if (bIdx === -1) return -1;
+      return aIdx - bIdx;
+    });
+  }, [eligibleUsers, recentConversations]);
   
   if (loading) {
     return (
@@ -241,7 +275,6 @@ if (!user) {
 }
 
   return (
-    <WebSocketProvider>
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
       <header className="bg-white shadow-sm border-b">
@@ -326,13 +359,13 @@ if (!user) {
               <Users className="h-5 w-5" />
               <span>People</span>
             </button>
-            <a
-              href="/groups"
-              className="flex items-center space-x-2 py-4 px-1 border-b-2 border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300"
+            <button
+              onClick={() => setSelectedPage('groups')}
+              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'groups' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
             >
               <Users className="h-5 w-5" />
               <span>Groups</span>
-            </a>
+            </button>
             <button
               onClick={() => setSelectedPage('profile')}
               className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'profile' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
@@ -351,6 +384,8 @@ if (!user) {
             <ProfilePage />
           ) : selectedPage === 'people' ? (
             <PeoplePage />
+          ) : selectedPage === 'groups' ? (
+            <GroupsPage />
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left Sidebar */}
@@ -635,7 +670,7 @@ if (!user) {
                 className="text-gray-500 hover:text-gray-700"
                 aria-label="Close chat"
               >
-                ×
+	                ×
               </button>
             </div>
           </div>
@@ -651,7 +686,6 @@ if (!user) {
                       recipient: user,
                       showUserList: false,
                     });
-                    handleMessageActivity(user.id);
                   }}
                 />
               </div>
@@ -686,6 +720,13 @@ if (!user) {
         </div>
       )}
     </div>
-  </WebSocketProvider>
+  );
+}
+
+export default function DashboardPage() {
+  return (
+    <WebSocketProvider>
+      <DashboardContent />
+    </WebSocketProvider>
   );
 }
