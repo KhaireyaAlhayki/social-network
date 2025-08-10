@@ -42,24 +42,7 @@ type Post struct {
 	User      *User     `json:"user,omitempty"`
 }
 
-type Event struct {
-	ID          string           `json:"id"`
-	GroupID     string           `json:"group_id"`
-	Title       string           `json:"title"`
-	Description string           `json:"description"`
-	EventDate   time.Time        `json:"event_date"`
-	CreatedBy   string           `json:"created_by"`
-	CreatedAt   time.Time        `json:"created_at"`
-	Responses   []*EventResponse `json:"responses,omitempty"`
-}
 
-type EventResponse struct {
-	ID       string `json:"id"`
-	EventID  string `json:"event_id"`
-	UserID   string `json:"user_id"`
-	Response string `json:"response"` // going, not_going
-	User     *User  `json:"user,omitempty"`
-}
 
 type User struct {
 	ID         string  `json:"id"`
@@ -526,105 +509,7 @@ func (r *Repository) GetPostsByGroupID(groupID string) ([]*Post, error) {
 	return posts, nil
 }
 
-// Event methods
-func (r *Repository) CreateEvent(event *Event) error {
-	event.ID = uuid.New().String()
-	event.CreatedAt = time.Now()
 
-	query := `
-		INSERT INTO group_events (id, group_id, title, description, event_date, created_by, created_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
-	`
-
-	_, err := r.db.Exec(query, event.ID, event.GroupID, event.Title, event.Description, event.EventDate, event.CreatedBy, event.CreatedAt)
-	return err
-}
-
-func (r *Repository) GetEventsByGroupID(groupID string) ([]*Event, error) {
-	query := `
-		SELECT ge.id, ge.group_id, ge.title, ge.description, ge.event_date, ge.created_by, ge.created_at
-		FROM group_events ge
-		WHERE ge.group_id = ?
-		ORDER BY ge.event_date ASC
-	`
-
-	rows, err := r.db.Query(query, groupID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var events []*Event
-	for rows.Next() {
-		event := &Event{}
-
-		err := rows.Scan(
-			&event.ID, &event.GroupID, &event.Title, &event.Description, &event.EventDate, &event.CreatedBy, &event.CreatedAt,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		// Get responses for this event
-		responses, err := r.GetEventResponses(event.ID)
-		if err != nil {
-			return nil, err
-		}
-		event.Responses = responses
-
-		events = append(events, event)
-	}
-
-	return events, nil
-}
-
-func (r *Repository) CreateEventResponse(response *EventResponse) error {
-	response.ID = uuid.New().String()
-
-	query := `
-		INSERT INTO event_responses (id, event_id, user_id, response)
-		VALUES (?, ?, ?, ?)
-	`
-
-	_, err := r.db.Exec(query, response.ID, response.EventID, response.UserID, response.Response)
-	return err
-}
-
-func (r *Repository) GetEventResponses(eventID string) ([]*EventResponse, error) {
-	query := `
-		SELECT er.id, er.event_id, er.user_id, er.response,
-		       u.id, u.first_name, u.last_name, u.avatar_path
-		FROM event_responses er
-		JOIN users u ON er.user_id = u.id
-		WHERE er.event_id = ?
-		ORDER BY er.id ASC
-	`
-
-	rows, err := r.db.Query(query, eventID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var responses []*EventResponse
-	for rows.Next() {
-		response := &EventResponse{}
-		user := &User{}
-
-		err := rows.Scan(
-			&response.ID, &response.EventID, &response.UserID, &response.Response,
-			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
-		)
-		if err != nil {
-			return nil, err
-		}
-
-		response.User = user
-		responses = append(responses, response)
-	}
-
-	return responses, nil
-}
 
 // Invitation methods
 func (r *Repository) CreateInvitation(invitation *GroupInvitation) error {

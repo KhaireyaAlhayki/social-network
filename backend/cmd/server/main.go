@@ -127,8 +127,9 @@ func main() {
 	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleCreateGroupPost)).Methods("POST")
 	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleGetGroupMessages)).Methods("GET")
 	api.HandleFunc("/groups/{id}/messages", authService.RequireAuth(server.handleSendGroupMessage)).Methods("POST")
-	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleCreateGroupEvent)).Methods("POST")
-	api.HandleFunc("/groups/{id}/events/{eventId}/respond", authService.RequireAuth(server.handleEventResponse)).Methods("POST")
+	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleGetGroupEvents)).Methods("GET")
+	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleCreateGroupEvent)).Methods("POST", "OPTIONS")
+	api.HandleFunc("/groups/{groupId}/events/{eventId}/respond", authService.RequireAuth(server.handleRespondToEvent)).Methods("POST", "DELETE", "OPTIONS")
 
 	// Notification routes
 	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
@@ -198,7 +199,12 @@ func main() {
 func Cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Set CORS headers for all requests
-		w.Header().Set("Access-Control-Allow-Origin", "http://localhost:3000")
+		origin := r.Header.Get("Origin")
+		if origin == "http://localhost:3000" || origin == "http://localhost:3001" {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+		} else {
+			w.Header().Set("Access-Control-Allow-Origin", "http://localhost:3000")
+		}
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS, PATCH")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, Cookie")
 		w.Header().Set("Access-Control-Allow-Credentials", "true")
@@ -1500,94 +1506,6 @@ func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
 	auth.WriteJSON(w, http.StatusCreated, post)
 }
 
-func (s *Server) handleCreateGroupEvent(w http.ResponseWriter, r *http.Request) {
-	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
-		return
-	}
-
-	vars := mux.Vars(r)
-	groupID := vars["id"]
-
-	// Check if user is member of the group
-	isMember, err := s.groupRepo.IsMember(groupID, currentUser.ID)
-	if err != nil || !isMember {
-		auth.WriteError(w, http.StatusForbidden, "Not a member of this group")
-		return
-	}
-
-	var req struct {
-		Title       string `json:"title"`
-		Description string `json:"description"`
-		EventDate   string `json:"event_date"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	eventDate, err := time.Parse(time.RFC3339, req.EventDate)
-	if err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid date format")
-		return
-	}
-
-	event := &groups.Event{
-		GroupID:     groupID,
-		Title:       req.Title,
-		Description: req.Description,
-		EventDate:   eventDate,
-		CreatedBy:   currentUser.ID,
-	}
-
-	if err := s.groupRepo.CreateEvent(event); err != nil {
-		auth.WriteError(w, http.StatusInternalServerError, "Failed to create event")
-		return
-	}
-
-	auth.WriteJSON(w, http.StatusCreated, event)
-}
-
-func (s *Server) handleEventResponse(w http.ResponseWriter, r *http.Request) {
-	currentUser := auth.GetUserFromContext(r)
-	if currentUser == nil {
-		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
-		return
-	}
-
-	vars := mux.Vars(r)
-	eventID := vars["eventId"]
-
-	var req struct {
-		Response string `json:"response"`
-	}
-
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	if req.Response != "going" && req.Response != "not_going" {
-		auth.WriteError(w, http.StatusBadRequest, "Response must be 'going' or 'not_going'")
-		return
-	}
-
-	response := &groups.EventResponse{
-		EventID:  eventID,
-		UserID:   currentUser.ID,
-		Response: req.Response,
-	}
-
-	if err := s.groupRepo.CreateEventResponse(response); err != nil {
-		auth.WriteError(w, http.StatusInternalServerError, "Failed to create event response")
-		return
-	}
-
-	auth.WriteJSON(w, http.StatusCreated, response)
-}
-
 // Group message handlers
 func (s *Server) handleGetGroupMessages(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
@@ -1993,4 +1911,197 @@ func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	// 3. Pass userID to the WebSocket hub
 	websocket.ServeWs(s.wsHub, w, r, userID)
+}
+
+// Event handlers
+func (s *Server) handleGetGroupEvents(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+	log.Printf("[DEBUG] handleGetGroupEvents called for group: %s", groupID)
+
+	// Get current user from context (set by auth middleware)
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		log.Printf("[ERROR] handleGetGroupEvents: No authenticated user")
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	log.Printf("[DEBUG] handleGetGroupEvents: User %s requesting events for group %s", currentUser.ID, groupID)
+
+	// Get events for the group
+	events, err := s.groupRepo.GetEventsByGroupID(groupID, currentUser.ID)
+	if err != nil {
+		log.Printf("[ERROR] handleGetGroupEvents: GetEventsByGroupID failed: %v", err)
+		if err.Error() == "user is not a member of this group" {
+			auth.WriteError(w, http.StatusForbidden, "Only group members can view events")
+			return
+		}
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get events: "+err.Error())
+		return
+	}
+
+	log.Printf("[DEBUG] handleGetGroupEvents: Found %d events for group %s", len(events), groupID)
+	auth.WriteJSON(w, http.StatusOK, events)
+}
+
+func (s *Server) handleCreateGroupEvent(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+	log.Printf("[DEBUG] handleCreateGroupEvent called for group: %s", groupID)
+
+	// Get current user from context (set by auth middleware)
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		log.Printf("[ERROR] handleCreateGroupEvent: No authenticated user")
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+	log.Printf("[DEBUG] handleCreateGroupEvent: User %s creating event for group %s", currentUser.ID, groupID)
+
+	// Parse request body
+	var reqBody struct {
+		Title       string   `json:"title"`
+		Description string   `json:"description"`
+		EventDate   string   `json:"event_date"`
+		Options     []string `json:"options"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&reqBody); err != nil {
+		log.Printf("[ERROR] handleCreateGroupEvent: Failed to decode request body: %v", err)
+		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	log.Printf("[DEBUG] handleCreateGroupEvent: Parsed request body: %+v", reqBody)
+
+	// Parse the datetime-local format and treat it as Bahrain time (UTC+3)
+	eventDate, err := time.Parse("2006-01-02T15:04", reqBody.EventDate)
+	if err != nil {
+		log.Printf("[ERROR] handleCreateGroupEvent: Failed to parse event date '%s': %v", reqBody.EventDate, err)
+		auth.WriteError(w, http.StatusBadRequest, "Invalid event date format")
+		return
+	}
+	// Convert to UTC by subtracting 3 hours (Bahrain is UTC+3)
+	eventDate = eventDate.Add(-3 * time.Hour)
+
+	req := groups.CreateEventRequest{
+		Title:       reqBody.Title,
+		Description: reqBody.Description,
+		EventDate:   eventDate,
+		Options:     reqBody.Options,
+	}
+	log.Printf("[DEBUG] handleCreateGroupEvent: Converted request: %+v", req)
+
+	// Validate required fields
+	if req.Title == "" {
+		auth.WriteError(w, http.StatusBadRequest, "Title is required")
+		return
+	}
+
+	if req.EventDate.IsZero() {
+		auth.WriteError(w, http.StatusBadRequest, "Event date is required")
+		return
+	}
+
+	// Validate event date is in the future
+	if req.EventDate.Before(time.Now()) {
+		auth.WriteError(w, http.StatusBadRequest, "Event date must be in the future")
+		return
+	}
+
+	// Validate options
+	if len(req.Options) < 2 || len(req.Options) > 4 {
+		auth.WriteError(w, http.StatusBadRequest, "Event must have between 2 and 4 options")
+		return
+	}
+
+	// If no options provided, use defaults
+	if len(req.Options) == 0 {
+		req.Options = []string{"Going", "Not Going"}
+	}
+
+	// Create the event
+	event, err := s.groupRepo.CreateEvent(groupID, currentUser.ID, req)
+	if err != nil {
+		if err.Error() == "user is not a member of this group" {
+			auth.WriteError(w, http.StatusForbidden, "Only group members can create events")
+			return
+		}
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to create event: "+err.Error())
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusCreated, event)
+}
+
+func (s *Server) handleRespondToEvent(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	groupID := vars["groupId"]
+	eventID := vars["eventId"]
+
+	// Get current user from context (set by auth middleware)
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	var err error
+	var message string
+
+	if r.Method == "DELETE" {
+		// Remove vote
+		err = s.groupRepo.RemoveEventResponse(eventID, currentUser.ID)
+		message = "Vote removed successfully"
+	} else {
+		// Add/change vote (POST method)
+		// Parse request body
+		var req struct {
+			OptionID string `json:"option_id"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+
+		if req.OptionID == "" {
+			auth.WriteError(w, http.StatusBadRequest, "Option ID is required")
+			return
+		}
+
+		// Respond to the event
+		err = s.groupRepo.RespondToEvent(eventID, currentUser.ID, req.OptionID)
+		message = "Response recorded successfully"
+	}
+
+	if err != nil {
+		if err.Error() == "user is not a member of this group" {
+			auth.WriteError(w, http.StatusForbidden, "Only group members can respond to events")
+			return
+		}
+		if err.Error() == "event not found" {
+			auth.WriteError(w, http.StatusNotFound, "Event not found")
+			return
+		}
+		if err.Error() == "invalid option ID" || err.Error() == "option does not belong to this event" {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid option")
+			return
+		}
+		if err.Error() == "no response found" {
+			auth.WriteError(w, http.StatusNotFound, "No response to remove")
+			return
+		}
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to handle event response: "+err.Error())
+		return
+	}
+
+	// Get updated events to return fresh data
+	events, err := s.groupRepo.GetEventsByGroupID(groupID, currentUser.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get updated events: "+err.Error())
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, map[string]interface{}{
+		"message": message,
+		"events":  events,
+	})
 }

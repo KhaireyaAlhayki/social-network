@@ -14,16 +14,34 @@ interface Group {
   is_creator: boolean
 }
 
+interface EventOption {
+  id: string
+  event_id: string
+  option_text: string
+  option_order: number
+  created_at: string
+}
+
+interface EventResponse {
+  id: string
+  event_id: string
+  user_id: string
+  option_id: string
+  created_at: string
+}
+
 interface Event {
   id: string
+  group_id: string
   title: string
   description: string
   event_date: string
   created_by: string
   created_at: string
-  creator_name: string
-  rsvp_count?: number
-  user_rsvp?: string
+  options: EventOption[]
+  user_response?: EventResponse
+  response_counts: { [key: string]: number }
+  creator_name?: string
 }
 
 export default function GroupEventsPage() {
@@ -38,7 +56,8 @@ export default function GroupEventsPage() {
   const [newEvent, setNewEvent] = useState({
     title: '',
     description: '',
-    event_date: ''
+    event_date: '',
+    options: ['Going', 'Not Going'] // Default options
   })
 
   useEffect(() => {
@@ -83,14 +102,32 @@ export default function GroupEventsPage() {
       toast.error('Please fill in all fields')
       return
     }
+    
+    // Validate options
+    const validOptions = newEvent.options.filter(option => option.trim() !== '')
+    if (validOptions.length < 2) {
+      toast.error('Please provide at least 2 response options')
+      return
+    }
+    if (validOptions.length > 4) {
+      toast.error('Maximum 4 response options allowed')
+      return
+    }
 
     try {
-      await axios.post(`http://localhost:8080/api/groups/${groupId}/events`, newEvent, {
+      // Send the datetime-local format directly (backend now handles this format)
+      const eventData = {
+        ...newEvent,
+        event_date: newEvent.event_date, // Keep original format
+        options: validOptions
+      }
+      
+      await axios.post(`http://localhost:8080/api/groups/${groupId}/events`, eventData, {
         withCredentials: true
       })
       
       toast.success('Event created successfully!')
-      setNewEvent({ title: '', description: '', event_date: '' })
+      setNewEvent({ title: '', description: '', event_date: '', options: ['Going', 'Not Going'] })
       setShowCreateForm(false)
       fetchEvents()
     } catch (error) {
@@ -99,19 +136,19 @@ export default function GroupEventsPage() {
     }
   }
 
-  const respondToEvent = async (eventId: string, response: 'going' | 'not_going' | 'interested') => {
+  const respondToEvent = async (eventId: string, optionId: string, optionText: string) => {
     try {
       await axios.post(`http://localhost:8080/api/groups/${groupId}/events/${eventId}/respond`, {
-        response
+        option_id: optionId
       }, {
         withCredentials: true
       })
       
-      toast.success(`RSVP updated: ${response.replace('_', ' ')}`)
-      fetchEvents() // Refresh to show updated RSVP
+      toast.success(`Response updated: ${optionText}`)
+      fetchEvents() // Refresh to show updated response
     } catch (error) {
       console.error('Error responding to event:', error)
-      toast.error('Failed to update RSVP')
+      toast.error('Failed to update response')
     }
   }
 
@@ -124,7 +161,10 @@ export default function GroupEventsPage() {
   }
 
   const isEventPast = (dateString: string) => {
-    return new Date(dateString) < new Date()
+    // Use Bahrain timezone (UTC+3)
+    const eventDate = new Date(dateString)
+    const bahrainTime = new Date(new Date().getTime() + (3 * 60 * 60 * 1000))
+    return eventDate < bahrainTime
   }
 
   if (loading) {
@@ -154,6 +194,7 @@ export default function GroupEventsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50">
+      <div className="bg-red-500 text-white text-center py-4 text-xl font-bold">🔥 FILE IS BEING READ - CHANGES SHOULD BE VISIBLE 🔥</div>
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
@@ -187,10 +228,14 @@ export default function GroupEventsPage() {
             <div className="flex items-center justify-between mb-6">
               <h3 className="text-lg font-medium text-gray-900">Create New Event</h3>
               <button
-                onClick={() => setShowCreateForm(false)}
-                className="text-gray-400 hover:text-gray-600"
+                type="button"
+                onClick={() => {
+                  setShowCreateForm(false)
+                  setNewEvent({ title: '', description: '', event_date: '', options: ['Going', 'Not Going'] })
+                }}
+                className="px-6 py-2 text-gray-600 hover:text-gray-900 transition-colors"
               >
-                ×
+                Cancel
               </button>
             </div>
             
@@ -239,13 +284,68 @@ export default function GroupEventsPage() {
                 />
               </div>
               
+              <div>
+                <label className="block text-sm font-medium text-gray-700 mb-2">
+                  Response Options (2-4 options)
+                </label>
+                <div className="space-y-2">
+                  {newEvent.options.map((option, index) => (
+                    <div key={index} className="flex items-center gap-2">
+                      <input
+                        type="text"
+                        value={option}
+                        onChange={(e) => {
+                          const updatedOptions = [...newEvent.options]
+                          updatedOptions[index] = e.target.value
+                          setNewEvent({ ...newEvent, options: updatedOptions })
+                        }}
+                        className="flex-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                        placeholder={`Option ${index + 1}`}
+                        required
+                      />
+                      {newEvent.options.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const updatedOptions = newEvent.options.filter((_, i) => i !== index)
+                            setNewEvent({ ...newEvent, options: updatedOptions })
+                          }}
+                          className="p-2 text-red-600 hover:text-red-800 transition-colors"
+                        >
+                          ×
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                  {newEvent.options.length < 4 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (newEvent.options.length < 4) {
+                          setNewEvent({ ...newEvent, options: [...newEvent.options, ''] })
+                        }
+                      }}
+                      className="text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors"
+                    >
+                      + Add Option
+                    </button>
+                  )}
+                </div>
+                <p className="text-xs text-gray-500 mt-1">
+                  You can have 2-4 response options. Users will be able to select one option.
+                </p>
+              </div>
+              
               <div className="flex justify-end gap-4">
                 <button
                   type="button"
-                  onClick={() => setShowCreateForm(false)}
-                  className="px-6 py-2 text-gray-600 hover:text-gray-900 transition-colors"
+                  onClick={() => {
+                    setShowCreateForm(false)
+                    setNewEvent({ title: '', description: '', event_date: '', options: ['Going', 'Not Going'] })
+                  }}
+                  className="text-gray-400 hover:text-gray-600"
                 >
-                  Cancel
+                  ×
                 </button>
                 <button
                   type="submit"
@@ -287,13 +387,15 @@ export default function GroupEventsPage() {
                 <div key={event.id} className={`bg-white rounded-lg shadow-sm border border-gray-200 p-6 ${isPast ? 'opacity-75' : ''}`}>
                   <div className="flex items-start justify-between">
                     <div className="flex-1">
-                      <div className="flex items-center gap-3 mb-3">
-                        <div className={`p-3 rounded-lg ${isPast ? 'bg-gray-100' : 'bg-blue-100'}`}>
-                          <Calendar className={`w-6 h-6 ${isPast ? 'text-gray-600' : 'text-blue-600'}`} />
-                        </div>
-                        <div>
-                          <h3 className="text-xl font-semibold text-gray-900">{event.title}</h3>
-                          <p className="text-sm text-gray-600">Created by {event.creator_name}</p>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="flex items-center gap-3">
+                          <div className="bg-blue-100 p-2 rounded-lg">
+                            <Calendar className="w-5 h-5 text-blue-600" />
+                          </div>
+                          <div>
+                            <h3 className="font-semibold text-lg">{event.title}</h3>
+                            <p className="text-sm text-blue-600 font-medium">Created by {event.creator_name || 'Unknown User'}</p>
+                          </div>
                         </div>
                         {isPast && (
                           <span className="bg-gray-100 text-gray-600 text-xs px-2 py-1 rounded-full">
@@ -315,42 +417,46 @@ export default function GroupEventsPage() {
                         </div>
                         <div className="flex items-center gap-2">
                           <Users className="w-4 h-4" />
-                          <span>{event.rsvp_count || 0} attending</span>
+                          <span>{Object.values(event.response_counts || {}).reduce((a, b) => a + b, 0)} responses</span>
                         </div>
                       </div>
                       
                       {group.is_member && !isPast && (
-                        <div className="flex items-center gap-3">
-                          <button
-                            onClick={() => respondToEvent(event.id, 'going')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                              event.user_rsvp === 'going'
-                                ? 'bg-green-600 text-white'
-                                : 'bg-green-100 text-green-700 hover:bg-green-200'
-                            }`}
-                          >
-                            Going
-                          </button>
-                          <button
-                            onClick={() => respondToEvent(event.id, 'interested')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                              event.user_rsvp === 'interested'
-                                ? 'bg-yellow-600 text-white'
-                                : 'bg-yellow-100 text-yellow-700 hover:bg-yellow-200'
-                            }`}
-                          >
-                            Interested
-                          </button>
-                          <button
-                            onClick={() => respondToEvent(event.id, 'not_going')}
-                            className={`px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
-                              event.user_rsvp === 'not_going'
-                                ? 'bg-red-600 text-white'
-                                : 'bg-red-100 text-red-700 hover:bg-red-200'
-                            }`}
-                          >
-                            Can't Go
-                          </button>
+                        <div className="mt-4">
+                          <h4 className="text-sm font-medium text-gray-700 mb-3">Response Options:</h4>
+                          <div className="flex flex-col gap-3">
+                            {event.options?.sort((a, b) => a.option_order - b.option_order).map((option, index) => {
+                              const isSelected = event.user_response?.option_id === option.id
+                              const responseCount = event.response_counts?.[option.option_text] || 0
+                              
+                              // Dynamic color scheme based on option index
+                              const getColorClasses = (index: number, isSelected: boolean) => {
+                                const colors = [
+                                  { bg: 'bg-green-100', text: 'text-green-700', hover: 'hover:bg-green-200', selected: 'bg-green-600 text-white' },
+                                  { bg: 'bg-red-100', text: 'text-red-700', hover: 'hover:bg-red-200', selected: 'bg-red-600 text-white' },
+                                  { bg: 'bg-blue-100', text: 'text-blue-700', hover: 'hover:bg-blue-200', selected: 'bg-blue-600 text-white' },
+                                  { bg: 'bg-purple-100', text: 'text-purple-700', hover: 'hover:bg-purple-200', selected: 'bg-purple-600 text-white' }
+                                ]
+                                const colorSet = colors[index % colors.length]
+                                return isSelected ? colorSet.selected : `${colorSet.bg} ${colorSet.text} ${colorSet.hover}`
+                              }
+                              
+                              return (
+                                <button
+                                  key={option.id}
+                                  onClick={() => respondToEvent(event.id, option.id, option.option_text)}
+                                  className={`w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors flex items-center justify-between border-2 ${
+                                    getColorClasses(index, isSelected)
+                                  }`}
+                                >
+                                  <span className="font-semibold">{option.option_text}</span>
+                                  <span className="bg-white bg-opacity-40 px-3 py-1 rounded-full text-xs font-bold border">
+                                    {responseCount} votes
+                                  </span>
+                                </button>
+                              )
+                            })}
+                          </div>
                         </div>
                       )}
                     </div>
