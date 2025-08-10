@@ -1457,7 +1457,7 @@ func (s *Server) handleGetGroupPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	posts, err := s.groupRepo.GetPostsByGroupID(groupID)
+	posts, err := s.postRepo.GetGroupPostsByGroupID(groupID)
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group posts")
 		return
@@ -1483,22 +1483,92 @@ func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Content string `json:"content"`
+	// Support both JSON bodies and multipart/form-data (for image upload)
+	contentType := r.Header.Get("Content-Type")
+	var content string
+	var imagePath string
+
+	if strings.HasPrefix(contentType, "multipart/form-data") {
+		// Parse multipart form
+		if err := r.ParseMultipartForm(10 << 20); err != nil { // 10MB
+			auth.WriteError(w, http.StatusBadRequest, "Invalid multipart form")
+			return
+		}
+
+		content = r.FormValue("content")
+
+		// Optional image
+		file, header, err := r.FormFile("image")
+		if err == nil && header != nil {
+			defer file.Close()
+
+			// Validate extension (basic)
+			ext := strings.ToLower(filepath.Ext(header.Filename))
+			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" && ext != ".webp" {
+				auth.WriteError(w, http.StatusBadRequest, "Unsupported image type")
+			}
+
+			// Ensure upload directory
+			uploadDir := filepath.Join(".", "static", "uploads", "groups", groupID)
+			if err := os.MkdirAll(uploadDir, 0755); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to prepare upload directory")
+				return
+			}
+
+			// Unique file name
+			filename := time.Now().Format("20060102_150405") + ext
+			dstPath := filepath.Join(uploadDir, filename)
+
+			dst, err := os.Create(dstPath)
+			if err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save image")
+				return
+			}
+			defer dst.Close()
+
+			if _, err := io.Copy(dst, file); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to write image")
+				return
+			}
+
+			// Public path
+			imagePath = filepath.ToSlash(filepath.Join("/static", "uploads", "groups", groupID, filename))
+		}
+
+		// Require at least content or an image
+		if content == "" && imagePath == "" {
+			auth.WriteError(w, http.StatusBadRequest, "Content or image is required")
+			return
+		}
+	} else {
+		// JSON body
+		var req struct {
+			Content string `json:"content"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+		content = req.Content
+		if content == "" {
+			auth.WriteError(w, http.StatusBadRequest, "Content is required")
+			return
+		}
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
+	var imgPtr *string
+	if imagePath != "" {
+		imgPtr = &imagePath
 	}
 
-	post := &groups.Post{
-		GroupID: groupID,
-		UserID:  currentUser.ID,
-		Content: req.Content,
+	post := &posts.Post{
+		GroupID:  &groupID,
+		UserID:   currentUser.ID,
+		Content:  content,
+		ImagePath: imgPtr,
 	}
 
-	if err := s.groupRepo.CreatePost(post); err != nil {
+	if err := s.postRepo.CreateGroupPost(post); err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to create group post")
 		return
 	}

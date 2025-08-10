@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, UserMinus, MoreVertical, Clock, Lock, Plus } from 'lucide-react'
+import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, UserMinus, MoreVertical, Clock, Lock, Plus, User, Image } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import UserProfilePage from '../../dashboard/UserProfilePage'
@@ -49,17 +49,6 @@ interface Member {
   }
 }
 
-interface Post {
-  id: string
-  content: string
-  image_path?: string
-  created_at: string
-  user_id: string
-  first_name: string
-  last_name: string
-  avatar: string
-}
-
 interface EventOption {
   id: string
   event_id: string
@@ -90,6 +79,23 @@ interface Event {
   creator_name?: string
 }
 
+interface Post {
+  id: string
+  user_id: string
+  group_id?: string
+  content: string
+  image_path?: string
+  created_at: string
+  updated_at: string
+  user?: {
+    id: string
+    first_name: string
+    last_name: string
+    avatar_path?: string
+  }
+  comment_count: number
+}
+
 export default function GroupDetailPage() {
   const params = useParams()
   const router = useRouter()
@@ -97,13 +103,12 @@ export default function GroupDetailPage() {
 
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<Member[]>([])
-  const [posts, setPosts] = useState<Post[]>([])
   const [events, setEvents] = useState<Event[]>([])
+  const [posts, setPosts] = useState<Post[]>([])
+  const [currentUser, setCurrentUser] = useState<any>(null)
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'posts' | 'members' | 'events'>('posts')
   const [eventsSubTab, setEventsSubTab] = useState<'upcoming' | 'past'>('upcoming')
-  const [newPost, setNewPost] = useState('')
-  const [postLoading, setPostLoading] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [showCreateEventForm, setShowCreateEventForm] = useState(false)
   const [newEvent, setNewEvent] = useState({
@@ -112,20 +117,29 @@ export default function GroupDetailPage() {
     event_date: '',
     options: ['Going', 'Not Going']
   })
+  
+  // Posts state
+  const [postContent, setPostContent] = useState('')
+  const [postImage, setPostImage] = useState<File | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [feedLoading, setFeedLoading] = useState(true)
+  
+
 
   useEffect(() => {
     if (groupId) {
       fetchGroupData()
+      fetchCurrentUser()
     }
   }, [groupId])
 
   useEffect(() => {
-    if (group && activeTab === 'posts') {
-      fetchPosts()
-    } else if (group && activeTab === 'members') {
+    if (group && activeTab === 'members') {
       fetchMembers()
     } else if (group && activeTab === 'events') {
       fetchEvents()
+    } else if (group && activeTab === 'posts') {
+      fetchPosts()
     }
   }, [activeTab, group])
 
@@ -151,6 +165,18 @@ export default function GroupDetailPage() {
     }
   }
 
+  const fetchCurrentUser = async () => {
+    try {
+      const response = await axios.get('http://localhost:8080/api/auth/me', {
+        withCredentials: true
+      })
+      setCurrentUser(response.data)
+    } catch (error) {
+      console.error('Error fetching current user:', error)
+      setCurrentUser(null)
+    }
+  }
+
   const fetchMembers = async () => {
     try {
       const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/members`, {
@@ -160,18 +186,6 @@ export default function GroupDetailPage() {
     } catch (error) {
       console.error('Error fetching members:', error)
       toast.error('Failed to load members')
-    }
-  }
-
-  const fetchPosts = async () => {
-    try {
-      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/posts`, {
-        withCredentials: true
-      })
-      setPosts(response.data || [])
-    } catch (error) {
-      console.error('Error fetching posts:', error)
-      toast.error('Failed to load posts')
     }
   }
 
@@ -186,6 +200,58 @@ export default function GroupDetailPage() {
       toast.error('Failed to load events')
     }
   }
+
+  const fetchPosts = async () => {
+    try {
+      setFeedLoading(true)
+      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/posts`, {
+        withCredentials: true
+      })
+      setPosts(response.data || [])
+    } catch (error) {
+      console.error('Error fetching posts:', error)
+      toast.error('Failed to load posts')
+    } finally {
+      setFeedLoading(false)
+    }
+  }
+
+  const handlePostSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    
+    if (!postContent.trim() && !postImage) {
+      toast.error('Please add some content or an image to your post')
+      return
+    }
+    
+    setSubmitting(true)
+    try {
+      const formData = new FormData()
+      formData.append('content', postContent)
+      if (postImage) {
+        formData.append('image', postImage)
+      }
+      
+      await axios.post(`http://localhost:8080/api/groups/${groupId}/posts`, formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        },
+        withCredentials: true
+      })
+      
+      toast.success('Post created successfully!')
+      setPostContent('')
+      setPostImage(null)
+      fetchPosts() // Refresh posts
+    } catch (error: any) {
+      console.error('Error creating post:', error)
+      toast.error(error.response?.data?.error || 'Failed to create post')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+
 
   const createEvent = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -244,14 +310,6 @@ export default function GroupDetailPage() {
     } catch (error) {
       console.error('Error responding to event:', error)
       toast.error('Failed to update response')
-    }
-  }
-
-  const formatEventDate = (dateString: string) => {
-    const date = new Date(dateString)
-    return {
-      date: date.toLocaleDateString(),
-      time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   }
 
@@ -314,25 +372,11 @@ export default function GroupDetailPage() {
     }
   }
 
-  const createPost = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newPost.trim()) return
-
-    try {
-      setPostLoading(true)
-      await axios.post(`http://localhost:8080/api/groups/${groupId}/posts`, {
-        content: newPost
-      }, {
-        withCredentials: true
-      })
-      setNewPost('')
-      toast.success('Post created!')
-      fetchPosts()
-    } catch (error) {
-      console.error('Error creating post:', error)
-      toast.error('Failed to create post')
-    } finally {
-      setPostLoading(false)
+  const formatEventDate = (dateString: string) => {
+    const date = new Date(dateString)
+    return {
+      date: date.toLocaleDateString(),
+      time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
   }
 
@@ -368,7 +412,7 @@ export default function GroupDetailPage() {
         userId={selectedUserId} 
         onBack={() => setSelectedUserId(null)} 
       />
-    );
+    )
   }
 
   return (
@@ -479,103 +523,138 @@ export default function GroupDetailPage() {
         {/* Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
-
-
-            {/* Locked Content for Non-Members */}
-            {activeTab === 'posts' && !group.is_member && (
-              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                  <Lock className="w-8 h-8 text-gray-400" />
-                </div>
-                <h3 className="text-xl font-semibold text-gray-900 mb-3">
-                  Members Only Content
-                </h3>
-                <p className="text-gray-600 mb-6 max-w-md mx-auto">
-                  You need to be a member of this group to view posts. Join the group to access all content and participate in discussions.
-                </p>
-                {group.has_pending_request ? (
-                  <div className="inline-flex items-center gap-2 bg-yellow-50 text-yellow-700 px-4 py-2 rounded-lg">
-                    <Clock className="w-4 h-4" />
-                    <span>Join request pending</span>
-                  </div>
-                ) : (
-                  <button
-                    onClick={joinGroup}
-                    className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    Join Group
-                  </button>
-                )}
-              </div>
-            )}
-
             {activeTab === 'posts' && group.is_member && (
               <div className="space-y-6">
-                {/* Create Post */}
+                {/* Create Post Form */}
                 <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                  <form onSubmit={createPost}>
-                    <textarea
-                      value={newPost}
-                      onChange={(e) => setNewPost(e.target.value)}
-                      placeholder="Share something with the group..."
-                      className="w-full p-4 border border-gray-200 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                      rows={3}
-                    />
-                    <div className="flex justify-end mt-4">
+                  <h3 className="text-lg font-medium text-gray-900 mb-4">Create Post</h3>
+                  <form onSubmit={handlePostSubmit} className="space-y-4">
+                    <div className="flex items-start space-x-3">
+                      <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden flex-shrink-0">
+                        {currentUser && currentUser.avatar_path ? (
+                          <img 
+                            src={getAvatarUrl(currentUser.avatar_path)} 
+                            alt={`${currentUser.first_name} ${currentUser.last_name}`} 
+                            className="object-cover w-full h-full" 
+                          />
+                        ) : (
+                          <User className="h-5 w-5 text-gray-600" />
+                        )}
+                      </div>
+                      <textarea
+                        value={postContent}
+                        onChange={(e) => setPostContent(e.target.value)}
+                        placeholder="What's on your mind?"
+                        className="flex-1 px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
+                        rows={3}
+                      />
+                    </div>
+                    
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-4">
+                        <label className="flex items-center gap-2 cursor-pointer text-gray-600 hover:text-gray-900">
+                          <Image className="w-5 h-5" />
+                          <span>Add Photo or GIF</span>
+                          <input
+                            type="file"
+                            accept="image/*,image/gif"
+                            onChange={(e) => setPostImage(e.target.files?.[0] || null)}
+                            className="hidden"
+                          />
+                        </label>
+                        {postImage && (
+                          <span className="text-sm text-gray-500">
+                            {postImage.name}
+                          </span>
+                        )}
+                      </div>
+                      
                       <button
                         type="submit"
-                        disabled={!newPost.trim() || postLoading}
+                        disabled={submitting || (!postContent.trim() && !postImage)}
                         className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
-                        {postLoading ? 'Posting...' : 'Post'}
+                        {submitting ? 'Posting...' : 'Post'}
                       </button>
                     </div>
+                    
+                    {postImage && (
+                      <div className="mt-4">
+                        <img
+                          src={URL.createObjectURL(postImage)}
+                          alt="Preview"
+                          className="max-w-xs max-h-40 rounded-lg border"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setPostImage(null)}
+                          className="mt-2 text-red-600 hover:text-red-800 text-sm"
+                        >
+                          Remove image
+                        </button>
+                      </div>
+                    )}
                   </form>
                 </div>
 
-                {/* Posts List */}
-                {posts.length === 0 ? (
-                  <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
-                    <MessageCircle className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">No posts yet</h3>
-                    <p className="text-gray-600">Be the first to share something with the group!</p>
+                {/* Posts Feed */}
+                <div className="bg-white rounded-lg shadow-sm border border-gray-200">
+                  <div className="p-6 border-b border-gray-200">
+                    <h3 className="text-lg font-medium text-gray-900">Group Posts</h3>
                   </div>
-                ) : (
-                  posts.map((post) => (
-                    <div key={post.id} className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                      <div className="flex items-start gap-3">
-                        <div className="w-10 h-10 bg-gray-300 rounded-full flex-shrink-0">
-                          {post.avatar && (
-                            <img
-                              src={`http://localhost:8080${post.avatar}`}
-                              alt={`${post.first_name} ${post.last_name}`}
-                              className="w-10 h-10 rounded-full object-cover"
-                            />
-                          )}
-                        </div>
-                        <div className="flex-1">
-                          <div className="flex items-center gap-2 mb-2">
-                            <span className="font-medium text-gray-900">
-                              {post.first_name} {post.last_name}
-                            </span>
-                            <span className="text-sm text-gray-500">
-                              {new Date(post.created_at).toLocaleDateString()}
-                            </span>
-                          </div>
-                          <p className="text-gray-700 whitespace-pre-wrap">{post.content}</p>
-                          {post.image_path && (
-                            <img
-                              src={`http://localhost:8080${post.image_path}`}
-                              alt="Post image"
-                              className="mt-4 rounded-lg max-w-full h-auto"
-                            />
-                          )}
-                        </div>
-                      </div>
+                  
+                  {feedLoading ? (
+                    <div className="p-8 text-center">
+                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
+                      <p className="text-gray-500 mt-2">Loading posts...</p>
                     </div>
-                  ))
-                )}
+                  ) : posts.length === 0 ? (
+                    <div className="p-8 text-center text-gray-500">
+                      <MessageCircle className="w-12 h-12 mx-auto mb-4 text-gray-300" />
+                      <p>No posts yet. Be the first to post!</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4 p-6">
+                      {posts.map((post) => (
+                        <div key={post.id} className="card p-6 mb-4">
+                          <Link href={`/posts/${post.id}?groupId=${groupId}`} className="block cursor-pointer" style={{ textDecoration: 'none', color: 'inherit' }}>
+                            <div className="flex items-center space-x-3 mb-4">
+                              <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                                {post.user && post.user.avatar_path ? (
+                                  <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
+                                ) : (
+                                  <User className="h-5 w-5 text-gray-600" />
+                                )}
+                              </div>
+                              <div>
+                                <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
+                                <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
+                              </div>
+                            </div>
+                            <p className="text-gray-800 mb-2">{post.content}</p>
+                            {post.image_path && (
+                              <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
+                            )}
+                          </Link>
+                          <div className="flex justify-end mt-2">
+                            <Link href={`/posts/${post.id}?groupId=${groupId}`} className="flex items-center space-x-1 text-blue-500 hover:underline">
+                              <MessageCircle className="h-5 w-5" />
+                              <span>Comment{post.comment_count === 1 ? '' : 's'} ({post.comment_count ?? 0})</span>
+                            </Link>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            
+            {activeTab === 'posts' && !group.is_member && (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
+                <Lock className="w-12 h-12 mx-auto mb-4 text-gray-300" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">Members Only Content</h3>
+                <p className="text-gray-500">You need to be a member of this group to view and create posts.</p>
               </div>
             )}
 
@@ -625,36 +704,7 @@ export default function GroupDetailPage() {
               </div>
             )}
 
-            {/* Locked Content for Events Tab - Non-Members */}
-            {activeTab === 'events' && !group.is_member && (
-              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-12 text-center">
-                <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mx-auto mb-6">
-                  <Lock className="w-8 h-8 text-gray-400" />
-                </div>
-                <h3 className="text-xl font-semibold text-gray-900 mb-3">
-                  Members Only Content
-                </h3>
-                <p className="text-gray-600 mb-6 max-w-md mx-auto">
-                  You need to be a member of this group to view events. Join the group to access all content and participate in discussions.
-                </p>
-                {group.has_pending_request ? (
-                  <div className="inline-flex items-center gap-2 bg-yellow-50 text-yellow-700 px-4 py-2 rounded-lg">
-                    <Clock className="w-4 h-4" />
-                    <span>Join request pending</span>
-                  </div>
-                ) : (
-                  <button
-                    onClick={joinGroup}
-                    className="bg-blue-600 text-white px-6 py-3 rounded-lg hover:bg-blue-700 transition-colors inline-flex items-center gap-2"
-                  >
-                    <UserPlus className="w-4 h-4" />
-                    Join Group
-                  </button>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'events' && group.is_member && (
+            {activeTab === 'events' && (
               <div className="space-y-6">
                 {/* Create Event Button */}
                 <div className="flex justify-between items-center">

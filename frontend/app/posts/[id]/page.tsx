@@ -1,13 +1,15 @@
 'use client';
 
 import { useEffect, useState, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import api from '../../../lib/axios';
 import { User, MessageCircle, Home } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function PostPage({ params }: { params: { id: string } }) {
   const postId = params.id;
+  const searchParams = useSearchParams();
+  const groupId = searchParams.get('groupId'); // Get group ID from URL params
   const [post, setPost] = useState<any>(null);
   const [comments, setComments] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,7 +22,6 @@ export default function PostPage({ params }: { params: { id: string } }) {
 
   useEffect(() => {
     fetchPost();
-    fetchComments();
     fetchUser();
   }, [postId]);
 
@@ -36,22 +37,83 @@ export default function PostPage({ params }: { params: { id: string } }) {
   const fetchPost = async () => {
     setLoading(true);
     try {
+      // First try to fetch as a regular post
       const res = await api.get(`/api/posts/${postId}`, { withCredentials: true });
       setPost(res.data);
-    } catch {
-      setPost(null);
+      setComments(res.data.comments || []);
+      console.log('Found regular post:', res.data);
+    } catch (regularPostError) {
+      // If we have a group ID, fetch directly from that group
+      if (groupId) {
+        console.log(`Regular post not found, fetching from group ${groupId}...`);
+        try {
+          const groupPostsRes = await api.get(`/api/groups/${groupId}/posts`, { withCredentials: true });
+          const groupPosts = groupPostsRes.data || [];
+          console.log(`Group ${groupId} has ${groupPosts.length} posts`);
+          
+          const foundPost = groupPosts.find((post: any) => post.id === postId);
+          if (foundPost) {
+            console.log('Found group post:', foundPost);
+            foundPost.isGroupPost = true;
+            foundPost.groupId = groupId;
+            // Set comments from the group post data
+            setPost(foundPost);
+            setComments(foundPost.comments || []);
+          } else {
+            console.log(`Post ${postId} not found in group ${groupId}`);
+            setPost(null);
+          }
+        } catch (groupError) {
+          console.error(`Error fetching posts from group ${groupId}:`, groupError);
+          setPost(null);
+        }
+      } else {
+        // Fallback: search all groups (old method)
+        console.log('Regular post not found, searching all groups...');
+        try {
+          const groupsRes = await api.get('/api/groups', { withCredentials: true });
+          const groups = groupsRes.data || [];
+          console.log('Found groups:', groups.length);
+          
+          let foundPost = null;
+          for (const group of groups) {
+            try {
+              const groupPostsRes = await api.get(`/api/groups/${group.id}/posts`, { withCredentials: true });
+              const groupPosts = groupPostsRes.data || [];
+              console.log(`Group ${group.name} has ${groupPosts.length} posts`);
+              foundPost = groupPosts.find((post: any) => post.id === postId);
+              if (foundPost) {
+                console.log('Found group post:', foundPost);
+                foundPost.group = group;
+                foundPost.isGroupPost = true;
+                foundPost.groupId = group.id;
+                break;
+              }
+            } catch (groupError) {
+              console.log(`Error fetching posts for group ${group.id}:`, groupError);
+              continue;
+            }
+          }
+          
+          if (foundPost) {
+            setPost(foundPost);
+          } else {
+            console.log('Post not found in any group');
+            setPost(null);
+          }
+        } catch (groupSearchError) {
+          console.error('Error searching groups:', groupSearchError);
+          setPost(null);
+        }
+      }
     } finally {
       setLoading(false);
     }
   };
 
   const fetchComments = async () => {
-    try {
-      const res = await api.get(`/api/posts/${postId}`);
-      setComments(res.data.comments || []);
-    } catch {
-      setComments([]);
-    }
+    // Don't fetch comments separately - they should come with the post data
+    console.log('Comments will be set when post is fetched');
   };
 
   const handleCommentSubmit = async (e: React.FormEvent) => {
@@ -72,19 +134,43 @@ export default function PostPage({ params }: { params: { id: string } }) {
       const formData = new FormData();
       formData.append('content', commentContent);
       if (commentImage) formData.append('image', commentImage);
+      
+      // The comment endpoint should work for both regular and group posts
+      // since they share the same comments table and post_id structure
       await api.post(`/api/posts/${postId}/comments`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
         withCredentials: true,
       });
+      
       toast.success('Comment posted successfully!');
       setCommentContent('');
       setCommentImage(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      fetchPost();
-      fetchComments();
+      
+      // For group posts, we need a different approach since comment fetching doesn't work properly
+      if (post && post.isGroupPost) {
+        console.log('Group post comment submitted, attempting to fetch updated data...');
+        // Try to refetch the post only (comments should come with the post data)
+        await fetchPost();
+        
+        // If comments still don't show up, refresh the page as last resort
+        setTimeout(() => {
+          if (comments.length === 0 && post.comment_count > 0) {
+            console.log('Comments still not visible, refreshing page...');
+            window.location.reload();
+          }
+        }, 1000);
+      } else {
+        // For regular posts, use the normal refresh method
+        fetchPost();
+        fetchComments();
+      }
     } catch (err: any) {
+      console.error('Comment submission error:', err);
       if (err.response?.status === 401) {
         toast.error('Please log in to comment');
+      } else if (err.response?.status === 404) {
+        toast.error('Post not found. Unable to add comment.');
       } else {
         toast.error(err.response?.data?.error || 'Failed to post comment');
       }
@@ -106,14 +192,20 @@ export default function PostPage({ params }: { params: { id: string } }) {
 
   return (
     <div className="max-w-2xl mx-auto mt-10 px-4">
-      {/* Home button */}
+      {/* Navigation button */}
       <button
         className="mb-4 flex items-center space-x-2 text-blue-600 hover:underline"
-        onClick={() => router.push('/dashboard')}
-        title="Back to Home"
+        onClick={() => {
+          if (groupId) {
+            router.push(`/groups/${groupId}`);
+          } else {
+            router.push('/dashboard');
+          }
+        }}
+        title={groupId ? "Back to Group" : "Back to Home"}
       >
         <Home className="h-5 w-5" />
-        <span>Home</span>
+        <span>{groupId ? "Back to Group" : "Home"}</span>
       </button>
       <div className="card p-6 mb-6">
         <div className="flex items-center space-x-3 mb-4">

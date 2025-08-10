@@ -10,6 +10,7 @@ import (
 type Post struct {
 	ID           string     `json:"id"`
 	UserID       string     `json:"user_id"`
+	GroupID      *string    `json:"group_id,omitempty"`
 	Content      string     `json:"content"`
 	ImagePath    *string    `json:"image_path,omitempty"`
 	Privacy      string     `json:"privacy"` // public, almost_private, private
@@ -418,6 +419,85 @@ func (r *Repository) IsUserAllowedForPost(postID, userID string) (bool, error) {
 		return false, err
 	}
 	return count > 0, nil
+}
+
+// Group posts (stored in group_posts table)
+// These methods do not alter existing posts-table logic and safely add support for group-scoped posts.
+func (r *Repository) CreateGroupPost(post *Post) error {
+	post.ID = uuid.New().String()
+	post.CreatedAt = time.Now()
+	// UpdatedAt is not stored in group_posts; set to CreatedAt for consistency in responses
+	post.UpdatedAt = post.CreatedAt
+
+	// Expect GroupID to be non-nil for group posts
+	var groupID string
+	if post.GroupID != nil {
+		groupID = *post.GroupID
+	}
+
+	query := `
+		INSERT INTO group_posts (id, group_id, user_id, content, image_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`
+
+	_, err := r.db.Exec(query,
+		post.ID, groupID, post.UserID, post.Content, post.ImagePath, post.CreatedAt,
+	)
+	return err
+}
+
+func (r *Repository) GetGroupPostsByGroupID(groupID string) ([]*Post, error) {
+	query := `
+		SELECT gp.id, gp.group_id, gp.user_id, gp.content, gp.image_path, gp.created_at,
+		       u.id, u.first_name, u.last_name, u.avatar_path
+		FROM group_posts gp
+		JOIN users u ON gp.user_id = u.id
+		WHERE gp.group_id = ?
+		ORDER BY gp.created_at DESC
+	`
+
+	rows, err := r.db.Query(query, groupID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var posts []*Post
+	for rows.Next() {
+		post := &Post{}
+		user := &User{}
+		var gid string
+
+		if err := rows.Scan(
+			&post.ID, &gid, &post.UserID, &post.Content, &post.ImagePath, &post.CreatedAt,
+			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+		); err != nil {
+			return nil, err
+		}
+
+		// Populate group-specific fields
+		post.User = user
+		post.UpdatedAt = post.CreatedAt
+		post.GroupID = &gid
+
+		// Comment count (shared comments table by post_id)
+		if err := r.db.QueryRow("SELECT COUNT(*) FROM comments WHERE post_id = ?", post.ID).Scan(&post.CommentCount); err != nil {
+			post.CommentCount = 0
+		}
+
+		// Get comments for group posts (same as regular posts)
+		comments, err := r.GetCommentsByPostID(post.ID)
+		if err != nil {
+			// Don't fail the whole request if comments can't be fetched
+			post.Comments = []*Comment{}
+		} else {
+			post.Comments = comments
+		}
+
+		posts = append(posts, post)
+	}
+
+	return posts, nil
 }
 
 // GetAll returns all posts in the database, regardless of privacy or user

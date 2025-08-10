@@ -49,16 +49,7 @@ interface Member {
   }
 }
 
-interface Post {
-  id: string
-  content: string
-  image_path?: string
-  created_at: string
-  user_id: string
-  first_name: string
-  last_name: string
-  avatar: string
-}
+// Removed Post interface: posts are being rebuilt for groups UI
 
 interface EventOption {
   id: string
@@ -97,18 +88,12 @@ export default function GroupDetailPage() {
 
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<Member[]>([])
-  const [posts, setPosts] = useState<any[]>([])
   const [events, setEvents] = useState<Event[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState<'posts' | 'members' | 'events'>('posts')
+  const [activeTab, setActiveTab] = useState<'members' | 'events'>('members')
   const [eventsSubTab, setEventsSubTab] = useState<'upcoming' | 'past'>('upcoming')
   
-  // Posts state
-  const [postContent, setPostContent] = useState('')
-  const [postImage, setPostImage] = useState<File | null>(null)
-  const [submitting, setSubmitting] = useState(false)
-  const [feedLoading, setFeedLoading] = useState(true)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  // Removed posts state and file input ref
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [showCreateEventForm, setShowCreateEventForm] = useState(false)
   const [newEvent, setNewEvent] = useState({
@@ -125,9 +110,7 @@ export default function GroupDetailPage() {
   }, [groupId])
 
   useEffect(() => {
-    if (group && activeTab === 'posts') {
-      fetchPosts()
-    } else if (group && activeTab === 'members') {
+    if (group && activeTab === 'members') {
       fetchMembers()
     } else if (group && activeTab === 'events') {
       fetchEvents()
@@ -160,20 +143,7 @@ export default function GroupDetailPage() {
     }
   }
 
-  const fetchPosts = async () => {
-    try {
-      setFeedLoading(true)
-      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/posts`, {
-        withCredentials: true
-      })
-      setPosts(response.data || [])
-    } catch (error) {
-      console.error('Error fetching posts:', error)
-      setPosts([])
-    } finally {
-      setFeedLoading(false)
-    }
-  }
+  // Removed fetchPosts: posts will be rebuilt later
 
   const fetchEvents = async () => {
     try {
@@ -277,16 +247,6 @@ export default function GroupDetailPage() {
         <div className="border-b border-gray-200 mb-8">
           <nav className="-mb-px flex space-x-8">
             <button
-              onClick={() => setActiveTab('posts')}
-              className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-                activeTab === 'posts'
-                  ? 'border-blue-500 text-blue-600'
-                  : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'
-              }`}
-            >
-              Posts
-            </button>
-            <button
               onClick={() => setActiveTab('events')}
               className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
                 activeTab === 'events'
@@ -312,27 +272,7 @@ export default function GroupDetailPage() {
         {/* Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
-            {activeTab === 'posts' && (
-              <div className="space-y-6">
-                <h2 className="text-xl font-semibold text-gray-900">Group Posts</h2>
-                {group.is_member ? (
-                  <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
-                    <p className="text-gray-600">Posts functionality will be implemented here.</p>
-                  </div>
-                ) : (
-                  <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6 text-center">
-                    <Lock className="w-12 h-12 text-gray-400 mx-auto mb-4" />
-                    <h3 className="text-lg font-medium text-gray-900 mb-2">Members Only</h3>
-                    <p className="text-gray-600 mb-4">Join this group to view and create posts.</p>
-                    <button className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors">
-                      Join Group
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {activeTab === 'events' && (
+{activeTab === 'events' && (
               <div className="space-y-6">
                 <h2 className="text-xl font-semibold text-gray-900">Group Events</h2>
                 {group.is_member ? (
