@@ -276,6 +276,24 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+		// Broadcast new user registration to all connected clients
+		if s.wsHub != nil {
+			userRegisteredMsg := map[string]interface{}{
+				"type":      "user_registered",
+				"user_id":   user.ID,
+				"user_name": user.FirstName + " " + user.LastName,
+				"is_public": user.IsPublic,
+				"timestamp": time.Now().Unix(),
+			}
+			msgBytes, _ := json.Marshal(userRegisteredMsg)
+			
+			// Broadcast to all connected clients
+			s.wsHub.BroadcastToAll(msgBytes)
+		}
+	
+		auth.WriteJSON(w, http.StatusCreated, user)
+	}
+
 	auth.WriteJSON(w, http.StatusCreated, user)
 }
 

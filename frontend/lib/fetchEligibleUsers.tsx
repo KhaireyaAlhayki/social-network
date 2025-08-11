@@ -1,23 +1,29 @@
+import { getAvatarUrl } from './utils/avatar';
+
 // User type for eligible users
 export type User = {
   id: string;
   name: string;
   avatar?: string;
-  email?: string;
-  first_name?: string;
-  last_name?: string;
-  is_public?: boolean;
+  is_public: boolean;
+  email: string;
+  first_name: string;
+  last_name: string;
+  followsYou?: boolean;
+  youFollow?: boolean;
 };
 
 export const fetchEligibleUsers = async (userId: string): Promise<User[]> => {
+  console.log('Fetching eligible users for userId:', userId);
+
   try {
     // First fetch all potential users
-    const usersResponse = await fetch(`/api/users?currentUser=${userId}`);
+    const usersResponse = await fetch('/api/users'); // Changed this
     const allUsersRaw = await usersResponse.json();
     const allUsers: User[] = allUsersRaw.map((u: any) => ({
       id: u.id,
       name: u.name ?? `${u.first_name} ${u.last_name}`,
-      avatar: u.avatar_path,
+      avatar: getAvatarUrl(u.avatar_path),
       is_public: u.isPublic ?? u.is_public,
       email: u.email,
       first_name: u.first_name,
@@ -26,15 +32,10 @@ export const fetchEligibleUsers = async (userId: string): Promise<User[]> => {
 
     console.log('All users fetched:', allUsers.map(u => ({ id: u.id, name: u.name, is_public: u.is_public })));
 
-    // Filter based on your WebSocket rules
     const eligibleUsers = await Promise.all(
       allUsers.map(async (user) => {
         if (user.id === userId) return null;
 
-        // Public users are always eligible
-        if (user.is_public) return user;
-
-        // Check follow relationships
         const [isFollowing, isFollowed] = await Promise.all([
           fetch(`/api/follows/isFollowing?follower=${userId}&followed=${user.id}`)
             .then(res => res.json())
@@ -44,23 +45,25 @@ export const fetchEligibleUsers = async (userId: string): Promise<User[]> => {
             .then(data => data.isFollowing)
         ]);
 
-        // Eligible if either follows the other (matches your WebSocket logic)
         return (isFollowing || isFollowed) 
           ? { ...user, followsYou: isFollowed, youFollow: isFollowing } 
           : null;
       })
     );
 
+    // Removes null users--filtering precaution
+    const filteredUsers = eligibleUsers.filter((u): u is User & { followsYou: boolean; youFollow: boolean } => u !== null);
+
     console.log(
       'Eligible users:',
-      eligibleUsers.filter((u): u is User => Boolean(u)).map(u => ({
+      filteredUsers.map(u => ({
         id: u.id,
         name: u.name,
         is_public: u.is_public,
       }))
     );
 
-    return eligibleUsers.filter(Boolean) as User[];
+    return filteredUsers;
   } catch (error) {
     console.error("Error fetching eligible users:", error);
     return [];

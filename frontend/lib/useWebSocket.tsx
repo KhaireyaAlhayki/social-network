@@ -1,10 +1,8 @@
 "use client";
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 
-// 1. Module-level singleton pattern
 let globalWebSocket: WebSocket | null = null;
 const messageListeners = new Set<(message: any) => void>();
-const statusListeners = new Set<(status: Record<string, 'online' | 'offline'>) => void>();
 
 // 2. Type definitions
 type WSMessage = any;

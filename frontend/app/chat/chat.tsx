@@ -176,7 +176,13 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
       {/* Chat header */}
       <div className="bg-gray-100 p-3 border-b flex items-center">
         <div className="relative mr-3">
-          {(
+          {recipient.avatar ? (
+            <img 
+              src={recipient.avatar} 
+              alt={recipient.name}
+              className="w-10 h-10 rounded-full object-cover"
+            />
+          ) : (
             <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center">
               <span className="text-lg font-medium">
                 {recipient.name.charAt(0).toUpperCase()}
@@ -185,8 +191,16 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           )}
         </div>
         <div>
-          <h3 className="font-medium">{recipient.name}</h3>
-          {/* Remove any status text or dot here */}
+          <div className="flex items-center gap-2">
+            <h3 className="font-medium">{recipient.name}</h3>
+            {(recipient.followsYou || recipient.youFollow) && (
+              <span className="text-xs text-gray-500">
+                {recipient.followsYou && recipient.youFollow ? '(mutual)' : 
+                 recipient.followsYou ? '(follower)' : 
+                 recipient.youFollow ? '(following)' : ''}
+              </span>
+            )}
+          </div>
         </div>
       </div>
 

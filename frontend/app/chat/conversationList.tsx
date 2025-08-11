@@ -1,7 +1,6 @@
 import React from 'react';
 import { Users } from 'lucide-react';
 import { User } from '@/lib/fetchEligibleUsers';
-import { useWebSocket } from '@/lib/useWebSocket'; // Update import path
 
 interface ConversationListProps {
   users: User[];
@@ -12,7 +11,6 @@ const ConversationList: React.FC<ConversationListProps> = ({
   users, 
   startConversation 
 }) => {
-  const { userStatus } = useWebSocket(); 
   
   return (
     <div className="w-full h-full flex flex-col">
@@ -35,7 +33,6 @@ const ConversationList: React.FC<ConversationListProps> = ({
                 className="p-3 hover:bg-gray-50 cursor-pointer flex items-center"
                 onClick={() => startConversation(user)}
               >
-                {/* Status dot removed */}
                 <div className="flex-1 min-w-0">
                   <p className="font-medium truncate">{user.name}</p>
                 </div>
