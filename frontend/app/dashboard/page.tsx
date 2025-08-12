@@ -8,7 +8,7 @@ import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
 import GroupsPage from '../groups/page';
-import React, { useRef } from 'react';
+import React, { useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { WebSocketProvider, useWebSocket } from '../../lib/useWebSocket';
 import Chat from '../chat/chat';
@@ -72,6 +72,19 @@ function DashboardContent() {
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
   const notificationDropdownRef = useRef<HTMLDivElement>(null);
 
+  // Function to update eligible users
+  const updateEligibleUsers = useCallback(async () => {
+    if (user) {
+      try {
+        console.log('[WebSocket] Fetching updated eligible users...');
+        const users = await fetchEligibleUsers(user.id);
+        console.log('[WebSocket] Updated eligible users:', users);
+        setEligibleUsers(users as ChatUser[]);
+      } catch (error) {
+        console.error('[WebSocket] Error fetching eligible users:', error);
+      }
+    }
+  }, [user]);
 
   useEffect(() => {
     checkAuth();
@@ -128,6 +141,24 @@ function DashboardContent() {
       fetchUserGroups();
     }
   }, [user]);
+
+  // Initial fetch of eligible users
+  useEffect(() => {
+    updateEligibleUsers();
+  }, [updateEligibleUsers]);
+
+  // Handle WebSocket messages for real-time updates
+  useEffect(() => {
+    if (lastMessage?.type === 'eligible_users_update') {
+      console.log('[WebSocket] Received eligible_users_update:', lastMessage);
+      // Add a small delay to ensure backend has processed the follow/unfollow
+      const timer = setTimeout(() => {
+        updateEligibleUsers();
+      }, 300);
+      
+      return () => clearTimeout(timer);
+    }
+  }, [lastMessage, updateEligibleUsers]);
 
   // Handle WebSocket messages for real-time updates
   useEffect(() => {

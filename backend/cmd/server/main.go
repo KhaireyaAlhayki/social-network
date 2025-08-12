@@ -460,6 +460,16 @@ func (s *Server) handleFollowUser(w http.ResponseWriter, r *http.Request) {
 		s.notifRepo.CreateFollowRequestNotification(targetUserID, currentUser.ID, followerName)
 	}
 
+	// Broadcast eligible users update to both users
+	msg := websocket.Message{
+		Type:      "eligible_users_update",
+		SenderID:  "system",
+		Timestamp: time.Now().Unix(),
+	}
+	msgBytes, _ := json.Marshal(msg)
+	s.wsHub.SendToUser(currentUser.ID, msgBytes)
+	s.wsHub.SendToUser(targetUserID, msgBytes)
+
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request sent"})
 }
 
@@ -478,6 +488,16 @@ func (s *Server) handleUnfollowUser(w http.ResponseWriter, r *http.Request) {
 		auth.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	// Broadcast eligible users update to both users
+	msg := websocket.Message{
+		Type:      "eligible_users_update",
+		SenderID:  "system",
+		Timestamp: time.Now().Unix(),
+	}
+	msgBytes, _ := json.Marshal(msg)
+	s.wsHub.SendToUser(currentUser.ID, msgBytes)
+	s.wsHub.SendToUser(targetUserID, msgBytes)
 
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Unfollowed successfully"})
 }
@@ -545,37 +565,61 @@ func (s *Server) handleGetPendingFollowRequests(w http.ResponseWriter, r *http.R
 
 // POST /api/users/{id}/follow-requests/{followerId}/accept
 func (s *Server) handleAcceptFollowRequest(w http.ResponseWriter, r *http.Request) {
+	userID := mux.Vars(r)["id"]
+	followerID := mux.Vars(r)["followerId"]
+
 	currentUser := auth.GetUserFromContext(r)
-	vars := mux.Vars(r)
-	userID := vars["id"]
-	followerID := vars["followerId"]
 	if currentUser == nil || currentUser.ID != userID {
-		auth.WriteError(w, http.StatusForbidden, "Can only accept requests for your own profile")
+		auth.WriteError(w, http.StatusUnauthorized, "Not authorized")
 		return
 	}
+
 	err := s.followerRepo.AcceptFollowRequest(followerID, userID)
 	if err != nil {
 		auth.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	// Broadcast eligible users update to both users
+	msg := websocket.Message{
+		Type:      "eligible_users_update",
+		SenderID:  "system",
+		Timestamp: time.Now().Unix(),
+	}
+	msgBytes, _ := json.Marshal(msg)
+	s.wsHub.SendToUser(userID, msgBytes)
+	s.wsHub.SendToUser(followerID, msgBytes)
+
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request accepted"})
 }
 
 // POST /api/users/{id}/follow-requests/{followerId}/decline
 func (s *Server) handleDeclineFollowRequest(w http.ResponseWriter, r *http.Request) {
+	userID := mux.Vars(r)["id"]
+	followerID := mux.Vars(r)["followerId"]
+
 	currentUser := auth.GetUserFromContext(r)
-	vars := mux.Vars(r)
-	userID := vars["id"]
-	followerID := vars["followerId"]
 	if currentUser == nil || currentUser.ID != userID {
-		auth.WriteError(w, http.StatusForbidden, "Can only decline requests for your own profile")
+		auth.WriteError(w, http.StatusUnauthorized, "Not authorized")
 		return
 	}
+
 	err := s.followerRepo.DeclineFollowRequest(followerID, userID)
 	if err != nil {
 		auth.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+
+	// Broadcast eligible users update to both users
+	msg := websocket.Message{
+		Type:      "eligible_users_update",
+		SenderID:  "system",
+		Timestamp: time.Now().Unix(),
+	}
+	msgBytes, _ := json.Marshal(msg)
+	s.wsHub.SendToUser(userID, msgBytes)
+	s.wsHub.SendToUser(followerID, msgBytes)
+
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Follow request declined"})
 }
 
