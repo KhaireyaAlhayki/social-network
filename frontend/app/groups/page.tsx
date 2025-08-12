@@ -40,7 +40,11 @@ interface GroupInvitation {
   }
 }
 
-export default function GroupsPage() {
+interface GroupsPageProps {
+  onGroupSelect?: (groupId: string) => void;
+}
+
+export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
   const [groups, setGroups] = useState<Group[]>([])
   const [receivedInvitations, setReceivedInvitations] = useState<GroupInvitation[]>([])
   const [sentInvitations, setSentInvitations] = useState<GroupInvitation[]>([])
@@ -436,12 +440,12 @@ export default function GroupsPage() {
                   </div>
 
                   <div className="flex items-center justify-between">
-                    <Link
-                      href={`/groups/${group.id}`}
+                    <button
+                      onClick={() => onGroupSelect ? onGroupSelect(group.id) : window.location.href = `/groups/${group.id}`}
                       className="text-blue-600 hover:text-blue-700 font-medium text-sm"
                     >
                       View Group
-                    </Link>
+                    </button>
                     
                     {activeTab === 'all' && !group.is_member && (
                       group.has_pending_request ? (
@@ -463,20 +467,20 @@ export default function GroupsPage() {
                     
                     {group.is_member && (
                       <div className="flex items-center gap-2">
-                        <Link
-                          href={`/groups/${group.id}/chat`}
+                        <button
+                          onClick={() => onGroupSelect ? onGroupSelect(group.id) : window.location.href = `/groups/${group.id}/chat`}
                           className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
                           title="Group Chat"
                         >
                           <MessageCircle className="w-4 h-4" />
-                        </Link>
-                        <Link
-                          href={`/groups/${group.id}/events`}
+                        </button>
+                        <button
+                          onClick={() => onGroupSelect ? onGroupSelect(group.id) : window.location.href = `/groups/${group.id}/events`}
                           className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
                           title="Events"
                         >
                           <Calendar className="w-4 h-4" />
-                        </Link>
+                        </button>
                       </div>
                     )}
                   </div>

@@ -8,6 +8,7 @@ import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
 import GroupsPage from '../groups/page';
+import GroupDetailPage from '../groups/[id]/page';
 import React, { useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { WebSocketProvider, useWebSocket } from '../../lib/useWebSocket';
@@ -59,6 +60,7 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups'>('home');
+  const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
   const [privacy, setPrivacy] = useState<'public' | 'almost_private' | 'private'>('public');
@@ -767,7 +769,22 @@ if (!user) {
           ) : selectedPage === 'people' ? (
             <PeoplePage />
           ) : selectedPage === 'groups' ? (
-            <GroupsPage />
+            selectedGroupId ? (
+              <div>
+                <button
+                  onClick={() => setSelectedGroupId(null)}
+                  className="mb-4 flex items-center text-gray-600 hover:text-gray-800 transition-colors"
+                >
+                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+                  </svg>
+                  Back to Groups
+                </button>
+                <GroupDetailPage groupId={selectedGroupId} />
+              </div>
+            ) : (
+              <GroupsPage onGroupSelect={setSelectedGroupId} />
+            )
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* Left Sidebar */}

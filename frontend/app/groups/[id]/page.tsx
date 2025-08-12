@@ -111,10 +111,14 @@ interface Post {
   }
   comment_count: number
 }
-export default function GroupDetailPage() {
+interface GroupDetailPageProps {
+  groupId?: string;
+}
+
+export default function GroupDetailPage({ groupId: propGroupId }: GroupDetailPageProps = {}) {
   const params = useParams()
   const router = useRouter()
-  const groupId = params.id as string
+  const groupId = propGroupId || (params.id as string)
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [events, setEvents] = useState<Event[]>([])
