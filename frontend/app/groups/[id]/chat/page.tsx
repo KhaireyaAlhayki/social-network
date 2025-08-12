@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
-import { ArrowLeft, Send, Users, Smile } from 'lucide-react'
+import { ArrowLeft, Send, Users, Smile, Image, Paperclip } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useWebSocket } from '@/lib/useWebSocket'
@@ -21,6 +21,7 @@ interface Message {
   sender_name: string
   sender_avatar: string
   content: string
+  image_path?: string
   created_at: string
   message_id?: string
   timestamp?: number
@@ -44,8 +45,15 @@ export default function GroupChatPage() {
   const [newMessage, setNewMessage] = useState('')
   const [loading, setLoading] = useState(true)
   const [user, setUser] = useState<User | null>(null)
+  const [showEmojis, setShowEmojis] = useState(false)
+  const [selectedImage, setSelectedImage] = useState<File | null>(null)
+  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [isInIframe, setIsInIframe] = useState(false)
   const messagesEndRef = useRef<HTMLDivElement>(null)
   const messageInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  
+  const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏']
 
   useEffect(() => {
     if (groupId) {
@@ -53,6 +61,11 @@ export default function GroupChatPage() {
       fetchMessages()
       fetchCurrentUser()
     }
+    // Check if accessed from dashboard via URL parameter
+    const urlParams = new URLSearchParams(window.location.search)
+    const fromDashboard = urlParams.get('from') === 'dashboard'
+    console.log('[DEBUG] From dashboard:', fromDashboard)
+    setIsInIframe(fromDashboard)
   }, [groupId])
 
   // Handle incoming WebSocket messages for group chat
@@ -69,6 +82,7 @@ export default function GroupChatPage() {
         sender_name: senderName,
         sender_avatar: senderAvatar,
         content: lastMessage.content,
+        image_path: lastMessage.image_path,
         created_at: new Date().toISOString(),
         message_id: lastMessage.message_id,
         timestamp: lastMessage.timestamp
@@ -132,45 +146,112 @@ export default function GroupChatPage() {
 
 
 
-  const sendMessage = (e: React.FormEvent) => {
+  const handleImageSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      // Check file type (support images and GIFs)
+      if (!file.type.startsWith('image/')) {
+        toast.error('Please select an image or GIF file')
+        return
+      }
+      
+      // Check file size (max 10MB for GIFs, 5MB for other images)
+      const maxSize = file.type === 'image/gif' ? 10 * 1024 * 1024 : 5 * 1024 * 1024
+      const sizeLabel = file.type === 'image/gif' ? '10MB' : '5MB'
+      if (file.size > maxSize) {
+        toast.error(`File size must be less than ${sizeLabel}`)
+        return
+      }
+      
+      setSelectedImage(file)
+      
+      // Create preview
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        setImagePreview(e.target?.result as string)
+      }
+      reader.readAsDataURL(file)
+    }
+  }
+
+  const removeImage = () => {
+    setSelectedImage(null)
+    setImagePreview(null)
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
+  const sendMessage = async (e: React.FormEvent) => {
     e.preventDefault()
     
-    if (!newMessage.trim() || !isConnected || !user) {
+    if ((!newMessage.trim() && !selectedImage) || !isConnected || !user) {
       return
     }
 
-    const messageData = {
-      type: 'group_message',
-      content: newMessage.trim(),
-      group_id: groupId,
-      sender_id: user.id,
-      sender_name: `${user.first_name} ${user.last_name}`,
-      sender_avatar: user.avatar || '',
-      timestamp: Date.now(),
-      message_id: Date.now().toString()
-    }
+    try {
+      if (selectedImage) {
+        // Send image via HTTP API
+        const formData = new FormData()
+        formData.append('content', newMessage || '')
+        formData.append('image', selectedImage)
+        
+        await axios.post(`http://localhost:8080/api/groups/${groupId}/messages`, formData, {
+          headers: {
+            'Content-Type': 'multipart/form-data'
+          },
+          withCredentials: true
+        })
+        
+        // Clear image after sending
+        removeImage()
+      } else {
+        // Send text message via WebSocket
+        const messageData = {
+          type: 'group_message',
+          content: newMessage.trim(),
+          group_id: groupId,
+          sender_id: user.id,
+          sender_name: `${user.first_name} ${user.last_name}`,
+          sender_avatar: user.avatar || '',
+          timestamp: Date.now(),
+          message_id: Date.now().toString()
+        }
 
-    // Use the working send function from useWebSocket
-    send(messageData)
-    
-    // Immediately add the message to local state for instant feedback
-    setMessages(prev => [
-      ...prev,
-      {
-        id: messageData.message_id,
-        sender_id: messageData.sender_id,
-        sender_name: messageData.sender_name,
-        sender_avatar: messageData.sender_avatar,
-        content: messageData.content,
-        created_at: new Date().toISOString(),
-        message_id: messageData.message_id,
-        timestamp: messageData.timestamp
+        // Use the working send function from useWebSocket
+        send(messageData)
+        
+        // Immediately add the message to local state for instant feedback
+        setMessages(prev => [
+          ...prev,
+          {
+            id: messageData.message_id,
+            sender_id: messageData.sender_id,
+            sender_name: messageData.sender_name,
+            sender_avatar: messageData.sender_avatar,
+            content: messageData.content,
+            created_at: new Date().toISOString(),
+            message_id: messageData.message_id,
+            timestamp: messageData.timestamp
+          }
+        ])
       }
-    ])
-    
-    setNewMessage('')
-    
-    // Focus back on input
+      
+      setNewMessage('')
+      setShowEmojis(false)
+      
+      // Focus back to input
+      if (messageInputRef.current) {
+        messageInputRef.current.focus()
+      }
+    } catch (error) {
+      console.error('Error sending message:', error)
+      toast.error('Failed to send message')
+    }
+  }
+
+  const addEmoji = (emoji: string) => {
+    setNewMessage(prev => prev + emoji)
     if (messageInputRef.current) {
       messageInputRef.current.focus()
     }
@@ -237,17 +318,20 @@ export default function GroupChatPage() {
 
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      {/* Header */}
-      <div className="bg-white border-b border-gray-200 px-4 py-4">
+    <div className="h-screen bg-gray-50 flex flex-col">
+      {/* Fixed Header */}
+      <div className="bg-white border-b border-gray-200 px-4 py-4 sticky top-0 z-10">
         <div className="max-w-6xl mx-auto flex items-center justify-between">
           <div className="flex items-center gap-4">
-            <Link
-              href={`/groups/${groupId}`}
-              className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
-            >
-              <ArrowLeft className="w-5 h-5" />
-            </Link>
+            {/* Only show back arrow when NOT in iframe (not from dashboard) */}
+            {!isInIframe && (
+              <Link
+                href={`/groups/${groupId}`}
+                className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </Link>
+            )}
             <div>
               <h1 className="text-xl font-semibold text-gray-900">{group.name}</h1>
               <div className="flex items-center gap-2 text-sm text-gray-500">
@@ -256,16 +340,19 @@ export default function GroupChatPage() {
               </div>
             </div>
           </div>
-          <Link
-            href={`/groups/${groupId}`}
-            className="text-blue-600 hover:text-blue-700 text-sm font-medium"
-          >
-            Group Info
-          </Link>
+          {/* Only show Group Info link when NOT in iframe (not from dashboard) */}
+          {!isInIframe && (
+            <Link
+              href={`/groups/${groupId}`}
+              className="text-blue-600 hover:text-blue-700 text-sm font-medium"
+            >
+              Group Info
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* Messages */}
+      {/* Messages Container */}
       <div className="flex-1 overflow-hidden">
         <div className="max-w-6xl mx-auto h-full flex flex-col">
           <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -318,7 +405,26 @@ export default function GroupChatPage() {
                               ? 'bg-blue-600 text-white' 
                               : 'bg-white text-gray-900 border border-gray-200'
                           }`}>
-                            <p className="whitespace-pre-wrap">{message.content}</p>
+                            {message.image_path && (
+                              <div className="mb-2">
+                                <img
+                                  src={`http://localhost:8080/${message.image_path.replace(/\\/g, '/')}`}
+                                  alt="Shared image"
+                                  className="max-w-xs max-h-64 rounded-lg cursor-pointer"
+                                  onClick={() => window.open(`http://localhost:8080/${message.image_path?.replace(/\\/g, '/') || ''}`, '_blank')}
+                                  onError={(e) => {
+                                    console.error('Failed to load image:', `http://localhost:8080/${message.image_path?.replace(/\\/g, '/') || ''}`)
+                                    console.error('Original image_path:', message.image_path)
+                                  }}
+                                  onLoad={() => {
+                                    console.log('Image loaded successfully:', `http://localhost:8080/${message.image_path?.replace(/\\/g, '/') || ''}`)
+                                  }}
+                                />
+                              </div>
+                            )}
+                            {message.content && (
+                              <p className="whitespace-pre-wrap">{message.content}</p>
+                            )}
                           </div>
                           <p className={`text-xs text-gray-500 mt-1 ${isCurrentUser ? 'text-right' : 'text-left'}`}>
                             {formatTime(message.created_at)}
@@ -332,28 +438,98 @@ export default function GroupChatPage() {
             )}
             <div ref={messagesEndRef} />
           </div>
+        </div>
+      </div>
 
-          {/* Message Input */}
-          <div className="border-t border-gray-200 bg-white p-4">
-            <form onSubmit={sendMessage} className="flex items-center gap-3">
-              <input
-                ref={messageInputRef}
-                type="text"
-                value={newMessage}
-                onChange={(e) => setNewMessage(e.target.value)}
-                placeholder="Type a message..."
-                className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                disabled={!isConnected}
+      {/* Fixed Message Input */}
+      <div className="border-t border-gray-200 bg-white sticky bottom-0 z-10">
+        <div className="max-w-6xl mx-auto p-4">
+          {/* Image Preview */}
+          {imagePreview && (
+            <div className="mb-4 relative inline-block">
+              <img
+                src={imagePreview}
+                alt="Preview"
+                className="max-w-xs max-h-32 rounded-lg border border-gray-300"
               />
               <button
-                type="submit"
-                disabled={!newMessage.trim() || !isConnected}
-                className="bg-blue-600 text-white p-2 rounded-full hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                type="button"
+                onClick={removeImage}
+                className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full w-6 h-6 flex items-center justify-center text-sm hover:bg-red-600"
               >
-                <Send className="w-5 h-5" />
+                ×
               </button>
-            </form>
-          </div>
+            </div>
+          )}
+          
+          {/* Emoji Picker */}
+          {showEmojis && (
+            <div className="mb-4 p-3 bg-gray-50 rounded-lg border border-gray-200">
+              <div className="grid grid-cols-10 gap-2">
+                {emojiList.map((emoji, index) => (
+                  <button
+                    key={index}
+                    type="button"
+                    onClick={() => addEmoji(emoji)}
+                    className="text-xl hover:bg-gray-200 rounded p-1 transition-colors"
+                  >
+                    {emoji}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          
+          <form onSubmit={sendMessage} className="flex items-center gap-3">
+            {/* Hidden file input */}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleImageSelect}
+              className="hidden"
+            />
+            
+            {/* Image upload button */}
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
+              disabled={!isConnected}
+            >
+              <Image className="w-5 h-5" />
+            </button>
+            
+            {/* Emoji toggle button */}
+            <button
+              type="button"
+              onClick={() => setShowEmojis(!showEmojis)}
+              className={`p-2 transition-colors ${
+                showEmojis ? 'text-blue-600' : 'text-gray-600 hover:text-gray-900'
+              }`}
+              disabled={!isConnected}
+            >
+              <Smile className="w-5 h-5" />
+            </button>
+            
+            <input
+              ref={messageInputRef}
+              type="text"
+              value={newMessage}
+              onChange={(e) => setNewMessage(e.target.value)}
+              placeholder="Type a message..."
+              className="flex-1 px-4 py-2 border border-gray-300 rounded-full focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              disabled={!isConnected}
+            />
+            
+            <button
+              type="submit"
+              disabled={(!newMessage.trim() && !selectedImage) || !isConnected}
+              className="bg-blue-600 text-white p-2 rounded-full hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Send className="w-5 h-5" />
+            </button>
+          </form>
         </div>
       </div>
     </div>

@@ -37,12 +37,23 @@ function DashboardContent() {
     isOpen: boolean;
     recipient: ChatUser | null;
     showUserList: boolean;
+    chatType: 'private' | 'group';
+    selectedGroupId?: string;
   }>({
     isOpen: false,
     recipient: null,
-    showUserList: true
+    showUserList: true,
+    chatType: 'private'
   });
+  const [notifications, setNotifications] = useState<any[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
   const [eligibleUsers, setEligibleUsers] = useState<ChatUser[]>([]);
+  const [userGroups, setUserGroups] = useState<any[]>([]);
+  const [unreadCounts, setUnreadCounts] = useState<{
+    private: { [userId: string]: number };
+    groups: { [groupId: string]: number };
+  }>({ private: {}, groups: {} });
   const messagesEndRef = useRef<HTMLDivElement>(null); 
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -59,12 +70,45 @@ function DashboardContent() {
   const [posts, setPosts] = useState<any[]>([]);
   const [feedLoading, setFeedLoading] = useState(true);
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
+  const notificationDropdownRef = useRef<HTMLDivElement>(null);
 
 
   useEffect(() => {
     checkAuth();
     fetchPosts();
+    fetchNotifications();
   }, []);
+
+  // Load unread counts from localStorage on mount
+  useEffect(() => {
+    if (user) {
+      const storageKey = `unreadCounts_${user.id}`;
+      const savedCounts = localStorage.getItem(storageKey);
+      console.log('[DEBUG] Loading unread counts for user:', user.id);
+      console.log('[DEBUG] Saved counts from localStorage:', savedCounts);
+      
+      if (savedCounts) {
+        try {
+          const parsed = JSON.parse(savedCounts);
+          console.log('[DEBUG] Parsed unread counts:', parsed);
+          setUnreadCounts(parsed);
+        } catch (error) {
+          console.error('Error parsing saved unread counts:', error);
+        }
+      } else {
+        console.log('[DEBUG] No saved unread counts found, starting fresh');
+      }
+    }
+  }, [user]);
+
+  // Save unread counts to localStorage whenever they change
+  useEffect(() => {
+    if (user) {
+      const storageKey = `unreadCounts_${user.id}`;
+      console.log('[DEBUG] Auto-saving unread counts to localStorage:', unreadCounts);
+      localStorage.setItem(storageKey, JSON.stringify(unreadCounts));
+    }
+  }, [unreadCounts, user]);
 
   useEffect(() => {
     if (privacy === 'private' && user) {
@@ -80,12 +124,76 @@ function DashboardContent() {
       fetchEligibleUsers(user.id).then(users => {
         setEligibleUsers(users as ChatUser[]);
       });
+      // Fetch user groups for group chat
+      fetchUserGroups();
     }
   }, [user]);
 
   // Handle WebSocket messages for real-time updates
   useEffect(() => {
     if (!lastMessage || !user) return;
+
+    // Handle unread message counts for notifications
+    if (lastMessage.type === 'private_message' && lastMessage.sender_id !== user.id) {
+      // Increment unread count for private messages
+      setUnreadCounts(prev => {
+        const newCounts = {
+          ...prev,
+          private: {
+            ...prev.private,
+            [lastMessage.sender_id]: (prev.private[lastMessage.sender_id] || 0) + 1
+          }
+        };
+        // Save to localStorage immediately
+        const storageKey = `unreadCounts_${user.id}`;
+        console.log('[DEBUG] WebSocket - Saving private message unread count:', newCounts);
+        localStorage.setItem(storageKey, JSON.stringify(newCounts));
+        return newCounts;
+      });
+    }
+    
+    if (lastMessage.type === 'group_message' && lastMessage.sender_id !== user.id) {
+      // Increment unread count for group messages
+      setUnreadCounts(prev => {
+        const newCounts = {
+          ...prev,
+          groups: {
+            ...prev.groups,
+            [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1
+          }
+        };
+        // Save to localStorage immediately
+        const storageKey = `unreadCounts_${user.id}`;
+        console.log('[DEBUG] WebSocket - Saving group message unread count:', newCounts);
+        localStorage.setItem(storageKey, JSON.stringify(newCounts));
+        return newCounts;
+      });
+    }
+
+    // Handle group event notifications
+    if (lastMessage.type === 'group_event' && lastMessage.data) {
+      console.log('Received group event notification:', lastMessage.data);
+      
+      // Show toast notification
+      toast.success(lastMessage.data.message, {
+        duration: 5000,
+        position: 'top-right',
+      });
+      
+      // Add to notifications list and increment unread count
+      const newNotification = {
+        id: Date.now().toString(),
+        type: 'group_event',
+        title: 'New Group Event',
+        content: lastMessage.data.message,
+        related_id: lastMessage.data.group_id,
+        is_read: false,
+        created_at: new Date().toISOString()
+      };
+      
+      setNotifications(prev => [newNotification, ...prev]);
+      setUnreadNotificationCount(prev => prev + 1);
+    }
 
     // Handle eligible users updates in real-time
     if (lastMessage.type === 'eligible_users_update') {
@@ -117,12 +225,30 @@ function DashboardContent() {
   // Auto-refresh posts every 10 seconds for smooth updates
   useEffect(() => {
     const interval = setInterval(() => {
-      if (user && selectedPage === 'home') {
+      if (selectedPage === 'home') {
         fetchPosts();
       }
-    }, 10000); // 10 seconds for smooth updates
+    }, 10000); // 10 seconds
+
     return () => clearInterval(interval);
-  }, [user, selectedPage]);
+  }, [selectedPage]);
+
+  // Close notifications dropdown when clicking outside
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (notificationDropdownRef.current && !notificationDropdownRef.current.contains(event.target as Node)) {
+        setShowNotifications(false);
+      }
+    };
+
+    if (showNotifications) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [showNotifications]);
 
   // Auto-refresh user data every 60 seconds
   useEffect(() => {
@@ -164,6 +290,39 @@ function DashboardContent() {
       router.push('/login');
     } finally {
       setLoading(false);
+    }
+  };
+
+  const fetchNotifications = async () => {
+    try {
+      const response = await api.get('/api/notifications');
+      setNotifications(response.data || []);
+      const unreadCount = (response.data || []).filter((n: any) => !n.is_read).length;
+      setUnreadNotificationCount(unreadCount);
+    } catch (error) {
+      console.error('Error fetching notifications:', error);
+    }
+  };
+
+  const markNotificationAsRead = async (notificationId: string) => {
+    try {
+      await api.put(`/api/notifications/${notificationId}/read`);
+      setNotifications(prev => 
+        prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n)
+      );
+      setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+    }
+  };
+
+  const markAllNotificationsAsRead = async () => {
+    try {
+      await api.put('/api/notifications/read-all');
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setUnreadNotificationCount(0);
+    } catch (error) {
+      console.error('Error marking all notifications as read:', error);
     }
   };
 
@@ -239,6 +398,18 @@ function DashboardContent() {
     return avatarPath;
   };
 
+  // Fetch user groups for group chat
+  const fetchUserGroups = async () => {
+    if (!user) return;
+    try {
+      const response = await api.get('/api/groups/my-groups');
+      setUserGroups(response.data || []);
+    } catch (error) {
+      console.error('Failed to fetch user groups:', error);
+      setUserGroups([]);
+    }
+  };
+
   function isUser(obj: any): obj is { id: string; name: string; avatar?: string } {
     return obj && typeof obj === 'object' && typeof obj.id === 'string' && typeof obj.name === 'string';
   }
@@ -248,7 +419,51 @@ function DashboardContent() {
       userId,
       ...prev.filter(id => id !== userId)
     ]);
+    // Clear unread count when opening a conversation
+    setUnreadCounts(prev => {
+      const newCounts = {
+        ...prev,
+        private: {
+          ...prev.private,
+          [userId]: 0
+        }
+      };
+      // Save to localStorage immediately
+      if (user) {
+        const storageKey = `unreadCounts_${user.id}`;
+        console.log('[DEBUG] Clearing private unread count for user:', userId, newCounts);
+        localStorage.setItem(storageKey, JSON.stringify(newCounts));
+      }
+      return newCounts;
+    });
   };
+
+  // Function to clear group unread count
+  const clearGroupUnreadCount = (groupId: string) => {
+    setUnreadCounts(prev => {
+      const newCounts = {
+        ...prev,
+        groups: {
+          ...prev.groups,
+          [groupId]: 0
+        }
+      };
+      // Save to localStorage immediately
+      if (user) {
+        const storageKey = `unreadCounts_${user.id}`;
+        console.log('[DEBUG] Clearing group unread count for group:', groupId, newCounts);
+        localStorage.setItem(storageKey, JSON.stringify(newCounts));
+      }
+      return newCounts;
+    });
+  };
+
+  // Calculate total unread count
+  const totalUnreadCount = useMemo(() => {
+    const privateCount = Object.values(unreadCounts.private).reduce((sum, count) => sum + count, 0);
+    const groupCount = Object.values(unreadCounts.groups).reduce((sum, count) => sum + count, 0);
+    return privateCount + groupCount;
+  }, [unreadCounts]);
 
   // Order eligible users by recency
   const orderedEligibleUsers = useMemo(() => {
@@ -285,19 +500,150 @@ if (!user) {
             </div>
             
             <div className="flex items-center space-x-4">
-              <button 
-                className="p-2 text-gray-400 hover:text-gray-500"
-                title="Notifications"
-                aria-label="Notifications"
-              >
-                <Bell className="h-6 w-6" />
-                </button>
+              <div className="relative" ref={notificationDropdownRef}>
                 <button 
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className={`p-2 relative ${showNotifications ? 'text-blue-500' : 'text-gray-400 hover:text-gray-500'}`}
+                  title="Notifications"
+                  aria-label="Notifications"
+                >
+                  <Bell className="h-6 w-6" />
+                  {unreadNotificationCount > 0 && (
+                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                      {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
+                    </span>
+                  )}
+                </button>
+                
+                {/* Notifications Dropdown */}
+                {showNotifications && (
+                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-96 overflow-hidden">
+                    <div className="p-4 border-b border-gray-200">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-lg font-semibold text-gray-900">Notifications</h3>
+                        {unreadNotificationCount > 0 && (
+                          <button
+                            onClick={markAllNotificationsAsRead}
+                            className="text-sm text-blue-600 hover:text-blue-800"
+                          >
+                            Mark all read
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                    
+                    <div className="max-h-80 overflow-y-auto">
+                      {notifications.length === 0 ? (
+                        <div className="p-4 text-center text-gray-500">
+                          <Bell className="h-8 w-8 mx-auto mb-2 text-gray-300" />
+                          <p>No notifications yet</p>
+                        </div>
+                      ) : (
+                        notifications.map((notification) => {
+                          const handleNotificationClick = () => {
+                            // Mark as read if unread
+                            if (!notification.is_read) {
+                              markNotificationAsRead(notification.id);
+                            }
+                            
+                            // Close notifications dropdown
+                            setShowNotifications(false);
+                            
+                            // Navigate based on notification type
+                            switch (notification.type) {
+                              case 'group_event':
+                                // Navigate to group events section
+                                if (notification.related_id) {
+                                  router.push(`/groups/${notification.related_id}?tab=events`);
+                                }
+                                break;
+                                
+                              case 'group_invitation':
+                              case 'group_join_request':
+                                // Navigate to groups page to see invitations
+                                setSelectedPage('groups');
+                                break;
+                                
+                              case 'follow_request':
+                                // Navigate to profile page where follow requests appear
+                                setSelectedPage('profile');
+                                break;
+                                
+                              case 'follow_accepted':
+                                // Navigate to the user's profile who accepted the follow
+                                if (notification.related_id) {
+                                  router.push(`/profile/${notification.related_id}`);
+                                }
+                                break;
+                                
+                              case 'group_post':
+                                // Navigate to group posts section
+                                if (notification.related_id) {
+                                  router.push(`/groups/${notification.related_id}?tab=posts`);
+                                }
+                                break;
+                                
+                              case 'post_comment':
+                                // Navigate to the specific post
+                                if (notification.related_id) {
+                                  router.push(`/posts/${notification.related_id}`);
+                                }
+                                break;
+                                
+                              default:
+                                // For other notification types, just mark as read
+                                console.log('Unknown notification type:', notification.type);
+                                break;
+                            }
+                          };
+                          
+                          return (
+                          <div
+                            key={notification.id}
+                            onClick={handleNotificationClick}
+                            className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
+                              !notification.is_read ? 'bg-blue-50' : ''
+                            }`}
+                          >
+                            <div className="flex items-start space-x-3">
+                              <div className={`flex-shrink-0 w-2 h-2 rounded-full mt-2 ${
+                                !notification.is_read ? 'bg-blue-500' : 'bg-gray-300'
+                              }`} />
+                              <div className="flex-1 min-w-0">
+                                <p className={`text-sm font-medium ${
+                                  !notification.is_read ? 'text-gray-900' : 'text-gray-600'
+                                }`}>
+                                  {notification.title}
+                                </p>
+                                <p className={`text-sm mt-1 ${
+                                  !notification.is_read ? 'text-gray-700' : 'text-gray-500'
+                                }`}>
+                                  {notification.content}
+                                </p>
+                                <p className="text-xs text-gray-400 mt-1">
+                                  {new Date(notification.created_at).toLocaleDateString()} at{' '}
+                                  {new Date(notification.created_at).toLocaleTimeString([], {
+                                    hour: '2-digit',
+                                    minute: '2-digit'
+                                  })}
+                                </p>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button 
                     onClick={() => {
                       setChatState({
                         isOpen: !chatState.isOpen,
                         recipient: null,
                         showUserList: true,
+                        chatType: 'private'
                       });
                     }}
                     className={`p-2 relative ${chatState.isOpen ? 'text-blue-500' : 'text-gray-400 hover:text-gray-500'}`}
@@ -305,6 +651,11 @@ if (!user) {
                     aria-label="Messages"
                   >
                     <MessageCircle className="h-6 w-6" />
+                    {totalUnreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                        {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
+                      </span>
+                    )}
                   </button>
               <div className="flex items-center space-x-3">
                 <div className="flex items-center space-x-2">
@@ -641,11 +992,13 @@ if (!user) {
         </div>
       </main>
       {chatState.isOpen && (
-        <div className="fixed bottom-0 right-0 w-full md:w-96 h-[500px] bg-white shadow-lg rounded-t-lg border border-gray-200 flex flex-col z-50">
+        <div className="fixed bottom-0 right-0 w-full md:w-[480px] h-[500px] bg-white shadow-lg rounded-t-lg border border-gray-200 flex flex-col z-50">
           <div className="flex justify-between items-center p-3 border-b bg-gray-50">
             <h3 className="font-medium">
               {chatState.recipient 
                 ? `Chat with ${chatState.recipient.name}`
+                : chatState.chatType === 'group' && chatState.selectedGroupId
+                ? `Group Chat`
                 : 'Messages'}
             </h3>
             <div className="flex space-x-2">
@@ -670,24 +1023,139 @@ if (!user) {
                 className="text-gray-500 hover:text-gray-700"
                 aria-label="Close chat"
               >
-	                ×
+                ×
               </button>
             </div>
           </div>
           
+          {/* Chat Type Tabs */}
+          {!chatState.recipient && !chatState.selectedGroupId && (
+            <div className="flex border-b bg-gray-50">
+              <button
+                onClick={() => setChatState(prev => ({ ...prev, chatType: 'private' }))}
+                className={`flex-1 py-2 px-4 text-sm font-medium ${
+                  chatState.chatType === 'private'
+                    ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
+                    : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                Private Chat
+              </button>
+              <button
+                onClick={() => setChatState(prev => ({ ...prev, chatType: 'group' }))}
+                className={`flex-1 py-2 px-4 text-sm font-medium ${
+                  chatState.chatType === 'group'
+                    ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
+                    : 'text-gray-500 hover:text-gray-700'
+                }`}
+              >
+                Group Chat
+              </button>
+            </div>
+          )}
+          
           <div className="flex-1 overflow-hidden flex">
             {chatState.showUserList && (
               <div className="w-full md:w-1/3 border-r">
-                <ConversationList 
-                  users={orderedEligibleUsers}
-                  startConversation={(user) => {
-                    setChatState({
-                      isOpen: true,
-                      recipient: user,
-                      showUserList: false,
-                    });
-                  }}
-                />
+                {chatState.chatType === 'private' ? (
+                  <div className="p-4">
+                    <h4 className="font-medium text-gray-900 mb-3">Direct Messages</h4>
+                    <div className="space-y-2">
+                      {orderedEligibleUsers.map((user) => {
+                        const unreadCount = unreadCounts.private[user.id] || 0;
+                        return (
+                          <button
+                            key={user.id}
+                            onClick={() => {
+                              setChatState({
+                                isOpen: true,
+                                recipient: user,
+                                showUserList: false,
+                                chatType: 'private'
+                              });
+                              handleMessageActivity(user.id);
+                            }}
+                            className="w-full flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 text-left relative"
+                          >
+                            <div className="w-10 h-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                              {user.avatar ? (
+                                <img src={user.avatar} alt={user.name} className="w-full h-full object-cover" />
+                              ) : (
+                                <span className="text-sm font-medium text-gray-600">
+                                  {user.name.split(' ').map(n => n[0]).join('').toUpperCase()}
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex-1">
+                              <h5 className="font-medium text-gray-900">{user.name}</h5>
+                              <p className="text-sm text-gray-500">
+                                {user.followsYou && user.youFollow ? 'Mutual' : 
+                                 user.followsYou ? 'Follower' : 
+                                 user.youFollow ? 'Following' : 'Connected'}
+                              </p>
+                            </div>
+                            {unreadCount > 0 && (
+                              <span className="bg-blue-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                                {unreadCount > 99 ? '99+' : unreadCount}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                      {orderedEligibleUsers.length === 0 && (
+                        <div className="text-center text-gray-500 py-8">
+                          <p className="mb-2">No conversations yet</p>
+                          <p className="text-sm">Start following people to chat with them!</p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="p-4">
+                    <h4 className="font-medium text-gray-900 mb-3">Your Group Chats</h4>
+                    {userGroups.length === 0 ? (
+                      <div className="text-center text-gray-500 py-8">
+                        <p className="mb-2">No group chats yet</p>
+                        <p className="text-sm">Join a group to start chatting!</p>
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        {userGroups.map((group) => {
+                          const unreadCount = unreadCounts.groups[group.id] || 0;
+                          return (
+                            <button
+                              key={group.id}
+                              onClick={() => {
+                                setChatState({
+                                  isOpen: true,
+                                  recipient: null,
+                                  showUserList: false,
+                                  chatType: 'group',
+                                  selectedGroupId: group.id
+                                });
+                                clearGroupUnreadCount(group.id);
+                              }}
+                              className="w-full flex items-center space-x-3 p-3 rounded-lg hover:bg-gray-50 text-left relative"
+                            >
+                              <div className="w-10 h-10 rounded-full bg-blue-500 flex items-center justify-center">
+                                <Users className="h-5 w-5 text-white" />
+                              </div>
+                              <div className="flex-1">
+                                <h5 className="font-medium text-gray-900">{group.name}</h5>
+                                <p className="text-sm text-gray-500">{group.member_count} members</p>
+                              </div>
+                              {unreadCount > 0 && (
+                                <span className="bg-blue-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                                  {unreadCount > 99 ? '99+' : unreadCount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
             
@@ -707,11 +1175,17 @@ if (!user) {
                   }))}
                   onMessageActivity={handleMessageActivity}
                 />
+              ) : chatState.selectedGroupId ? (
+                <iframe
+                  src={`/groups/${chatState.selectedGroupId}/chat?from=dashboard`}
+                  className="w-full h-full border-0"
+                  title="Group Chat"
+                />
               ) : (
                 <div className="flex items-center justify-center h-full text-gray-500">
                   <div className="text-center p-4">
                     <MessageCircle className="h-8 w-8 mx-auto mb-2" />
-                    <p>Select a conversation</p>
+                    <p>Select a {chatState.chatType === 'group' ? 'group chat' : 'conversation'}</p>
                   </div>
                 </div>
               )}

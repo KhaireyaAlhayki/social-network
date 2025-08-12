@@ -180,6 +180,7 @@ type GroupMessage struct {
 	SenderID  string    `json:"sender_id"`
 	GroupID   string    `json:"group_id"`
 	Content   string    `json:"content"`
+	ImagePath *string   `json:"image_path,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	// Sender information
 	SenderName   string `json:"sender_name"`
@@ -192,17 +193,17 @@ func (r *Repository) CreateGroupMessage(message *GroupMessage) error {
 	message.CreatedAt = time.Now()
 
 	query := `
-		INSERT INTO messages (id, sender_id, group_id, content, created_at)
-		VALUES (?, ?, ?, ?, ?)
+		INSERT INTO messages (id, sender_id, group_id, content, image_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
 	`
-	_, err := r.db.Exec(query, message.ID, message.SenderID, message.GroupID, message.Content, message.CreatedAt)
+	_, err := r.db.Exec(query, message.ID, message.SenderID, message.GroupID, message.Content, message.ImagePath, message.CreatedAt)
 	return err
 }
 
 // GetGroupMessages retrieves all messages for a specific group
 func (r *Repository) GetGroupMessages(groupID string) ([]*GroupMessage, error) {
 	query := `
-		SELECT m.id, m.sender_id, m.group_id, m.content, m.created_at,
+		SELECT m.id, m.sender_id, m.group_id, m.content, m.image_path, m.created_at,
 		       u.first_name, u.last_name, u.avatar_path
 		FROM messages m
 		JOIN users u ON m.sender_id = u.id
@@ -218,10 +219,10 @@ func (r *Repository) GetGroupMessages(groupID string) ([]*GroupMessage, error) {
 	var messages []*GroupMessage
 	for rows.Next() {
 		message := &GroupMessage{}
-		var firstName, lastName, avatarPath sql.NullString
+		var firstName, lastName, avatarPath, imagePath sql.NullString
 
 		err := rows.Scan(
-			&message.ID, &message.SenderID, &message.GroupID, &message.Content, &message.CreatedAt,
+			&message.ID, &message.SenderID, &message.GroupID, &message.Content, &imagePath, &message.CreatedAt,
 			&firstName, &lastName, &avatarPath,
 		)
 		if err != nil {
@@ -235,6 +236,9 @@ func (r *Repository) GetGroupMessages(groupID string) ([]*GroupMessage, error) {
 		}
 		if avatarPath.Valid {
 			message.SenderAvatar = avatarPath.String
+		}
+		if imagePath.Valid {
+			message.ImagePath = &imagePath.String
 		}
 
 		messages = append(messages, message)

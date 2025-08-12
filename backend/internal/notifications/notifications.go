@@ -198,12 +198,12 @@ func (r *Repository) CreateGroupJoinRequestNotification(creatorID, groupID, grou
 	return r.Create(notification)
 }
 
-func (r *Repository) CreateGroupEventNotification(userID, groupID, groupName, eventTitle string) error {
+func (r *Repository) CreateGroupEventNotification(userID, groupID, groupName, eventTitle, creatorName string) error {
 	notification := &Notification{
 		UserID:    userID,
 		Type:      "group_event",
 		Title:     "New Group Event",
-		Content:   "A new event '" + eventTitle + "' was created in " + groupName,
+		Content:   creatorName + " in " + groupName + " made an event \"" + eventTitle + "\"",
 		RelatedID: &groupID,
 		IsRead:    false,
 	}

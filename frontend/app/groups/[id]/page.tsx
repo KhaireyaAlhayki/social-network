@@ -1,5 +1,5 @@
-'use client'
 
+'use client'
 import { useState, useEffect } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
@@ -7,14 +7,12 @@ import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, UserMinu
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import UserProfilePage from '../../dashboard/UserProfilePage'
-
 // Reuse functions from PeoplePage.tsx for consistency
 const getAvatarUrl = (avatarPath?: string | null) => {
   if (!avatarPath) return undefined;
   if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`;
   return avatarPath;
 };
-
 // Reuse User interface from PeoplePage.tsx for consistency
 interface User {
   id: string;
@@ -23,7 +21,6 @@ interface User {
   nickname?: string | null;
   avatar_path?: string | null;
 }
-
 interface Group {
   id: string
   name: string
@@ -35,7 +32,6 @@ interface Group {
   is_creator?: boolean
   has_pending_request?: boolean
 }
-
 interface Member {
   id: string
   user_id: string
@@ -48,7 +44,6 @@ interface Member {
     avatar_path: string
   }
 }
-
 interface EventOption {
   id: string
   event_id: string
@@ -56,7 +51,6 @@ interface EventOption {
   option_order: number
   created_at: string
 }
-
 interface EventResponse {
   id: string
   event_id: string
@@ -64,7 +58,17 @@ interface EventResponse {
   option_id: string
   created_at: string
 }
-
+interface EventVoter {
+  user_id: string
+  first_name: string
+  last_name: string
+  avatar_path: string
+}
+interface EventVoterDetails {
+  option_id: string
+  option_text: string
+  voters: EventVoter[]
+}
 interface Event {
   id: string
   group_id: string
@@ -79,6 +83,18 @@ interface Event {
   creator_name?: string
 }
 
+interface EventVoter {
+  user_id: string
+  first_name: string
+  last_name: string
+  avatar_path: string
+}
+
+interface EventVoterDetails {
+  option_id: string
+  option_text: string
+  voters: EventVoter[]
+}
 interface Post {
   id: string
   user_id: string
@@ -95,12 +111,10 @@ interface Post {
   }
   comment_count: number
 }
-
 export default function GroupDetailPage() {
   const params = useParams()
   const router = useRouter()
   const groupId = params.id as string
-
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<Member[]>([])
   const [events, setEvents] = useState<Event[]>([])
@@ -111,6 +125,9 @@ export default function GroupDetailPage() {
   const [eventsSubTab, setEventsSubTab] = useState<'upcoming' | 'past'>('upcoming')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [showCreateEventForm, setShowCreateEventForm] = useState(false)
+  const [showResultsForEvent, setShowResultsForEvent] = useState<string | null>(null)
+  const [voterDetails, setVoterDetails] = useState<{ [eventId: string]: EventVoterDetails[] }>({})
+  const [loadingResults, setLoadingResults] = useState<string | null>(null)
   const [newEvent, setNewEvent] = useState({
     title: '',
     description: '',
@@ -123,16 +140,22 @@ export default function GroupDetailPage() {
   const [postImage, setPostImage] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
   const [feedLoading, setFeedLoading] = useState(true)
-  
-
+  const [isInIframe, setIsInIframe] = useState(false)
 
   useEffect(() => {
     if (groupId) {
       fetchGroupData()
       fetchCurrentUser()
+      fetchMembers()
+      fetchEvents()
+      fetchPosts()
     }
+    // Check if accessed from dashboard via URL parameter
+    const urlParams = new URLSearchParams(window.location.search)
+    const fromDashboard = urlParams.get('from') === 'dashboard'
+    console.log('[DEBUG] Group page - From dashboard:', fromDashboard)
+    setIsInIframe(fromDashboard)
   }, [groupId])
-
   useEffect(() => {
     if (group && activeTab === 'members') {
       fetchMembers()
@@ -142,7 +165,6 @@ export default function GroupDetailPage() {
       fetchPosts()
     }
   }, [activeTab, group])
-
   const fetchGroupData = async () => {
     console.log('[DEBUG] fetchGroupData called for groupId:', groupId)
     try {
@@ -164,7 +186,6 @@ export default function GroupDetailPage() {
       setLoading(false)
     }
   }
-
   const fetchCurrentUser = async () => {
     try {
       const response = await axios.get('http://localhost:8080/api/auth/me', {
@@ -176,7 +197,6 @@ export default function GroupDetailPage() {
       setCurrentUser(null)
     }
   }
-
   const fetchMembers = async () => {
     try {
       const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/members`, {
@@ -188,7 +208,6 @@ export default function GroupDetailPage() {
       toast.error('Failed to load members')
     }
   }
-
   const fetchEvents = async () => {
     try {
       const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/events`, {
@@ -200,7 +219,6 @@ export default function GroupDetailPage() {
       toast.error('Failed to load events')
     }
   }
-
   const fetchPosts = async () => {
     try {
       setFeedLoading(true)
@@ -215,7 +233,6 @@ export default function GroupDetailPage() {
       setFeedLoading(false)
     }
   }
-
   const handlePostSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -252,7 +269,6 @@ export default function GroupDetailPage() {
   }
 
 
-
   const createEvent = async (e: React.FormEvent) => {
     e.preventDefault()
     
@@ -271,7 +287,6 @@ export default function GroupDetailPage() {
       toast.error('Maximum 4 response options allowed')
       return
     }
-
     try {
       await axios.post(`http://localhost:8080/api/groups/${groupId}/events`, newEvent, {
         withCredentials: true
@@ -286,7 +301,6 @@ export default function GroupDetailPage() {
       toast.error('Failed to create event')
     }
   }
-
   const respondToEvent = async (eventId: string, optionId: string, optionText: string) => {
     try {
       const currentEvent = events.find(e => e.id === eventId)
@@ -312,14 +326,12 @@ export default function GroupDetailPage() {
       toast.error('Failed to update response')
     }
   }
-
   const isEventPast = (dateString: string) => {
     const eventDate = new Date(dateString)
     const now = new Date()
-    const fiveHoursInMs = 5 * 60 * 60 * 1000 // 5 hours in milliseconds
-    return (eventDate.getTime() + fiveHoursInMs) < now.getTime()
+    const oneHourInMs = 1 * 60 * 3 * 1000 // 1 hour in milliseconds
+    return (eventDate.getTime() + oneHourInMs) < now.getTime()
   }
-
   const joinGroup = async () => {
     try {
       await axios.post(`http://localhost:8080/api/groups/${groupId}/join`, {}, {
@@ -342,12 +354,10 @@ export default function GroupDetailPage() {
       toast.error(errorMessage)
     }
   }
-
   const leaveGroup = async () => {
     if (!confirm('Are you sure you want to leave this group?')) {
       return
     }
-
     try {
       await axios.post(`http://localhost:8080/api/groups/${groupId}/leave`, {}, {
         withCredentials: true
@@ -371,15 +381,39 @@ export default function GroupDetailPage() {
       toast.error(errorMessage)
     }
   }
-
   const formatEventDate = (dateString: string) => {
     const date = new Date(dateString)
-    return {
-      date: date.toLocaleDateString(),
-      time: date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    }
+    const formattedDate = date.toLocaleDateString('en-US', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })
+    const formattedTime = date.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' })
+    return { date: formattedDate, time: formattedTime }
   }
 
+  const fetchEventVoterDetails = async (eventId: string) => {
+    try {
+      setLoadingResults(eventId)
+      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/events/${eventId}/voters`, {
+        withCredentials: true
+      })
+      setVoterDetails(prev => ({ ...prev, [eventId]: response.data }))
+    } catch (error) {
+      console.error('Failed to fetch voter details:', error)
+      toast.error('Failed to load voter details')
+    } finally {
+      setLoadingResults(null)
+    }
+  }
+  const toggleShowResults = async (eventId: string) => {
+    if (showResultsForEvent === eventId) {
+      // Hide results
+      setShowResultsForEvent(null)
+    } else {
+      // Show results
+      setShowResultsForEvent(eventId)
+      if (!voterDetails[eventId]) {
+        await fetchEventVoterDetails(eventId)
+      }
+    }
+  }
   if (loading) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -390,7 +424,6 @@ export default function GroupDetailPage() {
       </div>
     )
   }
-
   if (!group) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -404,7 +437,6 @@ export default function GroupDetailPage() {
       </div>
     )
   }
-
   // If a user is selected, show their profile
   if (selectedUserId) {
     return (
@@ -414,7 +446,6 @@ export default function GroupDetailPage() {
       />
     )
   }
-
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto px-4 py-8">
@@ -444,10 +475,10 @@ export default function GroupDetailPage() {
               <>
                 <Link
                   href={`/groups/${groupId}/chat`}
-                  className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 transition-colors flex items-center gap-2"
+                  className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                  title="Group Chat"
                 >
-                  <MessageCircle className="w-4 h-4" />
-                  Chat
+                  <MessageCircle className="w-5 h-5" />
                 </Link>
                 {group.is_creator ? (
                   <Link
@@ -485,7 +516,6 @@ export default function GroupDetailPage() {
             )}
           </div>
         </div>
-
         {/* Tabs */}
         <div className="flex space-x-1 bg-gray-100 p-1 rounded-lg mb-8 w-fit">
           <button
@@ -519,7 +549,6 @@ export default function GroupDetailPage() {
             Events
           </button>
         </div>
-
         {/* Content */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2">
@@ -596,7 +625,6 @@ export default function GroupDetailPage() {
                     )}
                   </form>
                 </div>
-
                 {/* Posts Feed */}
                 <div className="bg-white rounded-lg shadow-sm border border-gray-200">
                   <div className="p-6 border-b border-gray-200">
@@ -657,7 +685,6 @@ export default function GroupDetailPage() {
                 <p className="text-gray-500">You need to be a member of this group to view and create posts.</p>
               </div>
             )}
-
             {activeTab === 'members' && (
               <div className="bg-white rounded-lg shadow-sm border border-gray-200">
                 <div className="p-6 border-b border-gray-200">
@@ -703,7 +730,6 @@ export default function GroupDetailPage() {
                 </div>
               </div>
             )}
-
             {activeTab === 'events' && (
               <div className="space-y-6">
                 {/* Create Event Button */}
@@ -720,7 +746,6 @@ export default function GroupDetailPage() {
                     Create Event
                   </button>
                 </div>
-
                 {/* Create Event Form */}
                 {showCreateEventForm && (
                   <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -856,7 +881,6 @@ export default function GroupDetailPage() {
                     </form>
                   </div>
                 )}
-
                 {/* Events Sub-tabs */}
                 <div className="bg-white rounded-lg shadow-sm border border-gray-200">
                   <div className="border-b border-gray-200">
@@ -883,7 +907,6 @@ export default function GroupDetailPage() {
                       </button>
                     </nav>
                   </div>
-
                   {/* Events List */}
                   <div className="p-6">
                     <div className="space-y-4">
@@ -914,7 +937,6 @@ export default function GroupDetailPage() {
                         return currentEvents.map((event) => {
                           const { date, time } = formatEventDate(event.event_date)
                           const isPast = isEventPast(event.event_date)
-
                           return (
                             <div key={event.id} className={`bg-white rounded-lg shadow-sm border border-gray-200 p-6 ${isPast ? 'opacity-75' : ''}`}>
                               <div className="flex items-start justify-between">
@@ -953,39 +975,110 @@ export default function GroupDetailPage() {
                                     </div>
                                   </div>
                                   
-                                  {!isPast && (
-                                    <div className="mt-4">
-                                      <h4 className="text-sm font-medium text-gray-700 mb-3">Response Options:</h4>
-                                      <div className="flex flex-col gap-3">
-                                        {event.options?.sort((a: EventOption, b: EventOption) => a.option_order - b.option_order).map((option: EventOption, index: number) => {
-                                          const isSelected = event.user_response?.option_id === option.id
-                                          const responseCount = event.response_counts?.[option.option_text] || 0
-                                          
-                                          // Dynamic color scheme based on option index
-                                          const getColorClasses = (index: number, isSelected: boolean) => {
-                                            const colors = [
-                                              { bg: 'bg-green-100', text: 'text-green-700', hover: 'hover:bg-green-200', selected: 'bg-green-600 text-white' },
-                                              { bg: 'bg-red-100', text: 'text-red-700', hover: 'hover:bg-red-200', selected: 'bg-red-600 text-white' },
-                                              { bg: 'bg-blue-100', text: 'text-blue-700', hover: 'hover:bg-blue-200', selected: 'bg-blue-600 text-white' },
-                                              { bg: 'bg-purple-100', text: 'text-purple-700', hover: 'hover:bg-purple-200', selected: 'bg-purple-600 text-white' }
-                                            ]
-                                            const colorSet = colors[index % colors.length]
-                                            return isSelected ? colorSet.selected : `${colorSet.bg} ${colorSet.text} ${colorSet.hover}`
-                                          }
+                                  <div className="mt-4">
+                                    <h4 className="text-sm font-medium text-gray-700 mb-3">Response Options:</h4>
+                                    <div className="flex flex-col gap-3">
+                                      {event.options?.sort((a: EventOption, b: EventOption) => a.option_order - b.option_order).map((option: EventOption, index: number) => {
+                                        const isSelected = event.user_response?.option_id === option.id
+                                        const responseCount = event.response_counts?.[option.option_text] || 0
+                                        
+                                        // Dynamic color scheme based on option index
+                                        const getColorClasses = (index: number, isSelected: boolean, isPast: boolean) => {
+                                          const colors = [
+                                            { bg: 'bg-green-100', text: 'text-green-700', hover: 'hover:bg-green-200', selected: 'bg-green-600 text-white' },
+                                            { bg: 'bg-red-100', text: 'text-red-700', hover: 'hover:bg-red-200', selected: 'bg-red-600 text-white' },
+                                            { bg: 'bg-blue-100', text: 'text-blue-700', hover: 'hover:bg-blue-200', selected: 'bg-blue-600 text-white' },
+                                            { bg: 'bg-purple-100', text: 'text-purple-700', hover: 'hover:bg-purple-200', selected: 'bg-purple-600 text-white' }
+                                          ]
+                                          const colorSet = colors[index % colors.length]
+                                           const baseClasses = isSelected ? colorSet.selected : `${colorSet.bg} ${colorSet.text} ${!isPast ? colorSet.hover : ''}`
+                                           return isPast ? `${baseClasses} opacity-30 cursor-not-allowed shadow-md` : baseClasses
+                                        }
+                                        
+                                        return (
+                                          <button
+                                            key={option.id}
+                                            onClick={!isPast ? () => respondToEvent(event.id, option.id, option.option_text) : undefined}
+                                            disabled={isPast}
+                                            className={`w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors flex items-center justify-between border-2 ${
+                                              getColorClasses(index, isSelected, isPast)
+                                            }`}
+                                          >
+                                            <span className="font-semibold">{option.option_text}</span>
+                                            <span className="bg-white bg-opacity-40 px-3 py-1 rounded-full text-xs font-bold border">
+                                              {responseCount} votes
+                                            </span>
+                                          </button>
+                                        )
+                                      })}
+                                    </div>
+                                  </div>
+                                  {/* Show Results Button */}
+                                  <div className="mt-4 pt-4 border-t border-gray-200">
+                                    <button
+                                      onClick={() => toggleShowResults(event.id)}
+                                      disabled={loadingResults === event.id}
+                                      className="text-blue-600 hover:text-blue-800 text-sm font-medium transition-colors flex items-center gap-2"
+                                    >
+                                      {loadingResults === event.id ? (
+                                        <>
+                                          <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
+                                          Loading...
+                                        </>
+                                      ) : showResultsForEvent === event.id ? (
+                                        'Hide Results'
+                                      ) : (
+                                        'Show Results'
+                                      )}
+                                    </button>
+                                  </div>
+                                  {/* Voter Details */}
+                                  {showResultsForEvent === event.id && voterDetails[event.id] && (
+                                    <div className="mt-4 pt-4 border-t border-gray-200">
+                                      <h5 className="text-sm font-medium text-gray-700 mb-3">Voting Results:</h5>
+                                      <div className="space-y-4">
+                                        {voterDetails[event.id].map((optionDetail, index) => {
+                                          const colors = [
+                                            'border-green-200 bg-green-50',
+                                            'border-red-200 bg-red-50',
+                                            'border-blue-200 bg-blue-50',
+                                            'border-purple-200 bg-purple-50'
+                                          ]
+                                          const colorClass = colors[index % colors.length]
                                           
                                           return (
-                                            <button
-                                              key={option.id}
-                                              onClick={() => respondToEvent(event.id, option.id, option.option_text)}
-                                              className={`w-full px-4 py-3 rounded-lg text-sm font-medium transition-colors flex items-center justify-between border-2 ${
-                                                getColorClasses(index, isSelected)
-                                              }`}
-                                            >
-                                              <span className="font-semibold">{option.option_text}</span>
-                                              <span className="bg-white bg-opacity-40 px-3 py-1 rounded-full text-xs font-bold border">
-                                                {responseCount} votes
-                                              </span>
-                                            </button>
+                                            <div key={optionDetail.option_id} className={`border rounded-lg p-3 ${colorClass}`}>
+                                              <div className="flex items-center justify-between mb-2">
+                                                <h6 className="font-medium text-gray-800">{optionDetail.option_text}</h6>
+                                                <span className="text-sm text-gray-600">
+                                                  {optionDetail.voters.length} {optionDetail.voters.length === 1 ? 'vote' : 'votes'}
+                                                </span>
+                                              </div>
+                                              {optionDetail.voters.length > 0 ? (
+                                                <div className="flex flex-wrap gap-2">
+                                                  {optionDetail.voters.map((voter) => (
+                                                    <div key={voter.user_id} className="flex items-center gap-2 bg-white rounded-full px-3 py-1 text-sm">
+                                                      <div className="h-6 w-6 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden flex-shrink-0">
+                                                        {voter.avatar_path ? (
+                                                          <img 
+                                                            src={getAvatarUrl(voter.avatar_path)} 
+                                                            alt={`${voter.first_name} ${voter.last_name}`} 
+                                                            className="object-cover w-full h-full" 
+                                                          />
+                                                        ) : (
+                                                          <span className="text-xs font-medium text-gray-600">
+                                                            {voter.first_name.charAt(0)}{voter.last_name.charAt(0)}
+                                                          </span>
+                                                        )}
+                                                      </div>
+                                                      <span className="text-gray-700">{voter.first_name} {voter.last_name}</span>
+                                                    </div>
+                                                  ))}
+                                                </div>
+                                              ) : (
+                                                <p className="text-sm text-gray-500 italic">No votes yet</p>
+                                              )}
+                                            </div>
                                           )
                                         })}
                                       </div>
@@ -1004,7 +1097,6 @@ export default function GroupDetailPage() {
               </div>
             )}
           </div>
-
           {/* Sidebar */}
           <div className="space-y-6">
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -1013,13 +1105,7 @@ export default function GroupDetailPage() {
                 {/* Members can access all features */}
                 {group.is_member ? (
                   <>
-                    <Link
-                      href={`/groups/${groupId}/chat`}
-                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
-                    >
-                      <MessageCircle className="w-5 h-5" />
-                      Group Chat
-                    </Link>
+                    {/* Group Chat removed - accessible via dashboard unified chat menu */}
                     <button
                       onClick={() => setActiveTab('events')}
                       className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"

@@ -130,6 +130,7 @@ func main() {
 	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleGetGroupEvents)).Methods("GET")
 	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleCreateGroupEvent)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{groupId}/events/{eventId}/respond", authService.RequireAuth(server.handleRespondToEvent)).Methods("POST", "DELETE", "OPTIONS")
+	api.HandleFunc("/groups/{groupId}/events/{eventId}/voters", authService.RequireAuth(server.handleGetEventVoters)).Methods("GET")
 
 	// Notification routes
 	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
@@ -151,6 +152,9 @@ func main() {
 
 	// Serve static files
 	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
+	
+	// Serve uploaded files
+	router.PathPrefix("/uploads/").Handler(http.StripPrefix("/uploads/", http.FileServer(http.Dir("./uploads"))))
 
 	// Serve favicon
 	router.HandleFunc("/favicon.ico", func(w http.ResponseWriter, r *http.Request) {
@@ -274,24 +278,6 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		log.Printf("Registration error: %v", err)
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to create user")
 		return
-	}
-
-		// Broadcast new user registration to all connected clients
-		if s.wsHub != nil {
-			userRegisteredMsg := map[string]interface{}{
-				"type":      "user_registered",
-				"user_id":   user.ID,
-				"user_name": user.FirstName + " " + user.LastName,
-				"is_public": user.IsPublic,
-				"timestamp": time.Now().Unix(),
-			}
-			msgBytes, _ := json.Marshal(userRegisteredMsg)
-			
-			// Broadcast to all connected clients
-			s.wsHub.BroadcastToAll(msgBytes)
-		}
-	
-		auth.WriteJSON(w, http.StatusCreated, user)
 	}
 
 	auth.WriteJSON(w, http.StatusCreated, user)
@@ -1638,24 +1624,97 @@ func (s *Server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	var req struct {
-		Content string `json:"content"`
+	var content string
+	var imagePath *string
+
+	// Check if this is a multipart form (image upload) or JSON (text only)
+	contentType := r.Header.Get("Content-Type")
+	if strings.Contains(contentType, "multipart/form-data") {
+		// Handle multipart form data (image upload)
+		err := r.ParseMultipartForm(15 << 20) // 15 MB limit to support larger GIFs
+		if err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Failed to parse form")
+			return
+		}
+
+		content = r.FormValue("content")
+
+		// Handle image upload if present
+		file, header, err := r.FormFile("image")
+		if err == nil {
+			defer file.Close()
+
+			// Validate file type (support images and GIFs)
+			contentType := header.Header.Get("Content-Type")
+			if !strings.HasPrefix(contentType, "image/") {
+				auth.WriteError(w, http.StatusBadRequest, "File must be an image or GIF")
+				return
+			}
+
+			// Validate file size (10MB for GIFs, 5MB for other images)
+			maxSize := int64(5 * 1024 * 1024) // 5MB default
+			if contentType == "image/gif" {
+				maxSize = int64(10 * 1024 * 1024) // 10MB for GIFs
+			}
+			if header.Size > maxSize {
+				sizeLabel := "5MB"
+				if contentType == "image/gif" {
+					sizeLabel = "10MB"
+				}
+				auth.WriteError(w, http.StatusBadRequest, fmt.Sprintf("File size must be less than %s", sizeLabel))
+				return
+			}
+
+			// Generate unique filename
+			ext := filepath.Ext(header.Filename)
+			filename := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
+			filePath := filepath.Join("uploads", filename)
+
+			// Create uploads directory if it doesn't exist
+			if err := os.MkdirAll("uploads", 0755); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to create upload directory")
+				return
+			}
+
+			// Save file
+			dst, err := os.Create(filePath)
+			if err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save file")
+				return
+			}
+			defer dst.Close()
+
+			if _, err := io.Copy(dst, file); err != nil {
+				auth.WriteError(w, http.StatusInternalServerError, "Failed to save file")
+				return
+			}
+
+			imagePath = &filePath
+		}
+	} else {
+		// Handle JSON request (text only)
+		var req struct {
+			Content string `json:"content"`
+		}
+
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+			return
+		}
+
+		content = req.Content
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	if req.Content == "" {
-		auth.WriteError(w, http.StatusBadRequest, "Message content cannot be empty")
+	if content == "" && imagePath == nil {
+		auth.WriteError(w, http.StatusBadRequest, "Message content or image is required")
 		return
 	}
 
 	message := &groups.GroupMessage{
-		SenderID: currentUser.ID,
-		GroupID:  groupID,
-		Content:  req.Content,
+		SenderID:  currentUser.ID,
+		GroupID:   groupID,
+		Content:   content,
+		ImagePath: imagePath,
 	}
 
 	if err := s.groupRepo.CreateGroupMessage(message); err != nil {
@@ -1685,18 +1744,15 @@ func (s *Server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 		"sender_name":   senderName,
 		"sender_avatar": senderAvatar,
 		"content":       message.Content,
+		"image_path":    message.ImagePath,
 		"timestamp":     message.CreatedAt.Unix(),
 	}
 	log.Printf("[DEBUG] FIXED WebSocket - sender_name: '%s', sender_avatar: '%s'", senderName, senderAvatar)
 	notificationBytes, _ := json.Marshal(notification)
 
-	// Get all group members to broadcast to
-	members, err := s.groupRepo.GetMembersByGroupID(groupID)
-	if err == nil {
-		for _, member := range members {
-			s.wsHub.SendToUser(member.UserID, notificationBytes)
-		}
-	}
+	// Use SendToGroup method for reliable group message broadcasting
+	s.wsHub.SendToGroup(groupID, notificationBytes, message.SenderID)
+	log.Printf("[DEBUG] Sent group message via SendToGroup to group %s, excluding sender %s", groupID, message.SenderID)
 
 	auth.WriteJSON(w, http.StatusCreated, message)
 }
@@ -2117,6 +2173,51 @@ func (s *Server) handleCreateGroupEvent(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Get group information for notifications
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		log.Printf("Failed to get group info for notifications: %v", err)
+	} else {
+		// Get all group members to notify them about the new event
+		members, err := s.groupRepo.GetMembersByGroupID(groupID)
+		if err != nil {
+			log.Printf("Failed to get group members for event notifications: %v", err)
+		} else {
+			creatorName := currentUser.FirstName + " " + currentUser.LastName
+			
+			// Send notifications to all group members except the creator
+			for _, member := range members {
+				if member.UserID != currentUser.ID {
+					// Create database notification
+					err := s.notifRepo.CreateGroupEventNotification(
+						member.UserID,
+						groupID,
+						group.Name,
+						req.Title,
+						creatorName,
+					)
+					if err != nil {
+						log.Printf("Failed to create event notification for user %s: %v", member.UserID, err)
+					}
+
+					// Send real-time WebSocket notification
+					notification := map[string]interface{}{
+						"type": "group_event",
+						"data": map[string]interface{}{
+							"group_id":     groupID,
+							"group_name":   group.Name,
+							"event_title":  req.Title,
+							"creator_name": creatorName,
+							"message":      creatorName + " in " + group.Name + " made an event \"" + req.Title + "\"",
+						},
+					}
+					notificationBytes, _ := json.Marshal(notification)
+					s.wsHub.SendToUser(member.UserID, notificationBytes)
+				}
+			}
+		}
+	}
+
 	auth.WriteJSON(w, http.StatusCreated, event)
 }
 
@@ -2192,4 +2293,33 @@ func (s *Server) handleRespondToEvent(w http.ResponseWriter, r *http.Request) {
 		"message": message,
 		"events":  events,
 	})
+}
+
+func (s *Server) handleGetEventVoters(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	eventID := vars["eventId"]
+
+	// Get current user from context (set by auth middleware)
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	// Get voter details for the event
+	voterDetails, err := s.groupRepo.GetEventVoterDetails(eventID, currentUser.ID)
+	if err != nil {
+		if err.Error() == "user is not a member of this group" {
+			auth.WriteError(w, http.StatusForbidden, "Only group members can view event results")
+			return
+		}
+		if err.Error() == "event not found" {
+			auth.WriteError(w, http.StatusNotFound, "Event not found")
+			return
+		}
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get voter details: "+err.Error())
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, voterDetails)
 }

@@ -281,11 +281,25 @@ func (h *Hub) SendToGroup(groupID string, message []byte, excludeUserID string) 
 	defer h.mu.RUnlock()
 
 	for client := range h.clients {
-		// Send to all clients in the group except the sender
-		if client.UserID != excludeUserID {
+		// Skip the sender
+		if client.UserID == excludeUserID {
+			continue
+		}
+
+		// Check if this client is actually a member of the group
+		isMember, err := h.GroupRepo.IsMember(groupID, client.UserID)
+		if err != nil {
+			log.Printf("Error checking group membership for user %s in group %s: %v", client.UserID, groupID, err)
+			continue
+		}
+
+		// Only send to actual group members
+		if isMember {
 			select {
 			case client.Send <- message:
+				log.Printf("Sent group message to member %s in group %s", client.UserID, groupID)
 			default:
+				log.Printf("Failed to send message to user %s, removing client", client.UserID)
 				close(client.Send)
 				delete(h.clients, client)
 			}
