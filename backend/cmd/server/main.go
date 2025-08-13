@@ -99,7 +99,8 @@ func main() {
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/accept", authService.RequireAuth(server.handleAcceptFollowRequest)).Methods("POST")
 	api.HandleFunc("/users/{id}/follow-requests/{followerId}/decline", authService.RequireAuth(server.handleDeclineFollowRequest)).Methods("POST")
 	api.HandleFunc("/users/{id}/relationship", authService.RequireAuth(server.handleGetRelationshipStatus)).Methods("GET")
-	api.HandleFunc("/users/{id}/posts", server.handleGetUserPosts).Methods("GET")
+	api.HandleFunc("/users/{id}/posts", authService.RequireAuth(server.handleGetUserPosts)).Methods("GET")
+	api.HandleFunc("/users/{id}/posts/count", authService.RequireAuth(server.handleGetUserPostCount)).Methods("GET")
 
 	// Post routes
 	api.HandleFunc("/posts", authService.RequireAuth(server.handleGetPosts)).Methods("GET")
@@ -131,6 +132,8 @@ func main() {
 	api.HandleFunc("/groups/{id}/events", authService.RequireAuth(server.handleCreateGroupEvent)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{groupId}/events/{eventId}/respond", authService.RequireAuth(server.handleRespondToEvent)).Methods("POST", "DELETE", "OPTIONS")
 	api.HandleFunc("/groups/{groupId}/events/{eventId}/voters", authService.RequireAuth(server.handleGetEventVoters)).Methods("GET")
+
+	
 
 	// Notification routes
 	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
@@ -460,6 +463,24 @@ func (s *Server) handleFollowUser(w http.ResponseWriter, r *http.Request) {
 		s.notifRepo.CreateFollowRequestNotification(targetUserID, currentUser.ID, followerName)
 	}
 
+	// Real-time: notify target user via WebSocket about the follow request
+	followerName := currentUser.FirstName + " " + currentUser.LastName
+	log.Printf("[WS] Sending follow_request to user %s from %s", targetUserID, currentUser.ID)
+	wsMsg := websocket.Message{
+		Type:        "follow_request",
+		SenderID:    currentUser.ID,
+		RecipientID: targetUserID,
+		Timestamp:   time.Now().Unix(),
+		SenderName:  followerName,
+	}
+	if currentUser.AvatarPath != nil {
+		wsMsg.SenderAvatar = *currentUser.AvatarPath
+	}
+	log.Printf("[WS] Follow request message: %+v", wsMsg)
+	wsBytes, _ := json.Marshal(wsMsg)
+	log.Printf("[WS] Sending message to user %s", targetUserID)
+	s.wsHub.SendToUser(targetUserID, wsBytes)
+
 	// Broadcast eligible users update to both users
 	msg := websocket.Message{
 		Type:      "eligible_users_update",
@@ -544,6 +565,24 @@ func (s *Server) handleGetUserPosts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.WriteJSON(w, http.StatusOK, posts)
+}
+
+func (s *Server) handleGetUserPostCount(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	vars := mux.Vars(r)
+	userID := vars["id"]
+
+	count, err := s.postRepo.GetPostCountByUserID(userID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get post count")
+		return
+	}
+	auth.WriteJSON(w, http.StatusOK, map[string]int{"count": count})
 }
 
 // GET /api/users/{id}/follow-requests

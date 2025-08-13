@@ -1,5 +1,6 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { Calendar, MessageCircle, Image as ImageIcon } from "lucide-react";
 import api from "../../lib/axios";
 
@@ -214,10 +215,14 @@ export default function UserPosts({ userId, isOwnProfile, isPublic = true, isFol
 
           {/* Post Footer */}
           <div className="flex items-center gap-4 pt-3 border-t border-gray-100">
-            <div className="flex items-center gap-1 text-gray-500">
+            <Link
+              href={`/posts/${post.id}`}
+              className="flex items-center gap-1 text-gray-500 hover:text-gray-700 hover:underline"
+              title="View comments"
+            >
               <MessageCircle className="h-4 w-4" />
               <span className="text-sm">{post.comment_count} comments</span>
-            </div>
+            </Link>
             {post.image_path && (
               <div className="flex items-center gap-1 text-gray-500">
                 <ImageIcon className="h-4 w-4" />

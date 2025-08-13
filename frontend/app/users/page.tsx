@@ -133,7 +133,7 @@ function FollowUserButton({ userId }: { userId: string }) {
     return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Unfollow</button>;
   }
   if (status === "requested") {
-    return <button disabled className="px-3 py-1 bg-yellow-100 rounded">Requested</button>;
+    return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-yellow-100 rounded hover:bg-yellow-200">Cancel Request</button>;
   }
   return <button onClick={handleFollow} disabled={loading || status !== "none"} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Follow</button>;
 }

@@ -1,0 +1,168 @@
+"use client";
+import React, { useEffect, useState } from "react";
+import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
+import { useParams } from "next/navigation";
+import axios from "../../../lib/axios";
+import FollowSection from "../FollowSection";
+import UserPosts from "../UserPosts";
+
+interface UserProfile {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+  avatar_path?: string | null;
+  nickname?: string | null;
+  about_me?: string | null;
+  is_public: boolean;
+  created_at: string;
+}
+
+const getAvatarUrl = (avatarPath?: string | null) => {
+  if (!avatarPath) return undefined;
+  if (avatarPath.startsWith("/static/uploads/")) {
+    return `http://localhost:8080${avatarPath}`;
+  }
+  if (avatarPath.startsWith("/static/")) {
+    return `http://localhost:8080${avatarPath}`;
+  }
+  return avatarPath;
+};
+
+export default function UserProfilePage() {
+  const params = useParams();
+  const userId = params.id as string;
+  
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (!userId) return;
+
+    setLoading(true);
+    Promise.all([
+      axios.get(`/api/users/${userId}`, { withCredentials: true }),
+      axios.get("/api/auth/me", { withCredentials: true })
+    ])
+      .then(([profileRes, currentUserRes]) => {
+        setProfile(profileRes.data);
+        setCurrentUser(currentUserRes.data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        if (err.response && err.response.status === 404) {
+          setError("User not found");
+        } else if (err.response && err.response.status === 401) {
+          setError("You need to be logged in to view profiles");
+        } else {
+          setError("Failed to load profile");
+        }
+        setLoading(false);
+      });
+  }, [userId]);
+
+  const formatDate = (dateString: string) => {
+    return new Date(dateString).toLocaleDateString("en-US", {
+      year: "numeric",
+      month: "long",
+      day: "numeric",
+    });
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-8">
+        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
+      </div>
+    );
+  }
+
+  if (error || !profile) {
+    return (
+      <div className="text-center py-8">
+        <p className="text-gray-500">{error || "Profile not found"}</p>
+      </div>
+    );
+  }
+
+  // Check if this is the current user's own profile
+  const isOwnProfile = currentUser?.id === profile.id;
+
+  return (
+    <div className="max-w-4xl mx-auto mt-10 px-4">
+      <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-visible min-h-[600px]">
+        {/* Header with avatar and name */}
+        <div className="flex flex-col items-center pt-16 pb-4 px-8 bg-gradient-to-r from-blue-50 to-purple-50">
+          <div className="w-32 h-32 rounded-full border-4 border-white shadow-lg bg-white mb-4 flex items-center justify-center overflow-hidden">
+            {profile.avatar_path ? (
+              <img
+                src={getAvatarUrl(profile.avatar_path)}
+                alt={profile.first_name}
+                className="object-cover w-full h-full"
+              />
+            ) : (
+              <UserIcon className="h-20 w-20 text-gray-300" />
+            )}
+          </div>
+          <h1 className="text-2xl font-bold text-gray-900 mb-1">
+            {profile.first_name} {profile.last_name}
+          </h1>
+          {profile.nickname && (
+            <span className="text-blue-500 text-lg mb-1">@{profile.nickname}</span>
+          )}
+          <span className="text-gray-500 text-sm mb-2 flex items-center gap-1">
+            {profile.is_public ? (
+              <><Globe className="h-4 w-4 inline" /> Public Profile</>
+            ) : (
+              <><Lock className="h-4 w-4 inline" /> Private Profile</>
+            )}
+          </span>
+          
+          {/* Follow/Unfollow/Pending section */}
+          <FollowSection
+            userId={profile.id}
+            isOwnProfile={isOwnProfile}
+            isPublic={profile.is_public}
+          />
+        </div>
+        
+        {/* Details section - only show email for own profile */}
+        <div className="px-8 py-6 space-y-4">
+          {isOwnProfile && (
+            <div className="flex items-center gap-2 text-gray-700">
+              <Mail className="h-5 w-5 text-blue-500" />
+              <span className="font-medium">Email:</span>
+              <span>{profile.email}</span>
+            </div>
+          )}
+          <div className="flex items-center gap-2 text-gray-700">
+            <Cake className="h-5 w-5 text-pink-400" />
+            <span className="font-medium">Birthday:</span>
+            <span>{formatDate(profile.date_of_birth)}</span>
+          </div>
+          <div className="flex items-center gap-2 text-gray-700">
+            <Calendar className="h-5 w-5 text-green-500" />
+            <span className="font-medium">Joined:</span>
+            <span>{formatDate(profile.created_at)}</span>
+          </div>
+          {profile.about_me && (
+            <div className="pt-2">
+              <span className="block font-medium text-gray-800 mb-1">About Me:</span>
+              <p className="text-gray-700 whitespace-pre-line bg-gray-50 rounded p-3 border border-gray-100">
+                {profile.about_me}
+              </p>
+            </div>
+          )}
+        </div>
+        
+        {/* User Posts Section */}
+        <div className="px-8 py-6 border-t border-gray-100">
+          <UserPosts userId={profile.id} isOwnProfile={isOwnProfile} />
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -35,12 +35,13 @@ func NewRepository(db *sql.DB) *Repository {
 }
 
 func (r *Repository) CreateFollowRequest(followerID, followingID string) error {
-	// Check if already following
-	exists, err := r.Exists(followerID, followingID)
-	if err != nil {
+	// Check if already following or pending/declined
+	var status string
+	err := r.db.QueryRow(`SELECT status FROM followers WHERE follower_id = ? AND following_id = ?`, followerID, followingID).Scan(&status)
+	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	if exists {
+	if status == "accepted" || status == "pending" {
 		return ErrAlreadyFollowing
 	}
 
@@ -50,17 +51,19 @@ func (r *Repository) CreateFollowRequest(followerID, followingID string) error {
 		return err
 	}
 
-	status := "pending"
+	newStatus := "pending"
 	if isPublic {
-		status = "accepted" // Auto-accept for public profiles
+		newStatus = "accepted" // Auto-accept for public profiles
 	}
 
-	query := `
-		INSERT INTO followers (id, follower_id, following_id, status, created_at)
-		VALUES (?, ?, ?, ?, ?)
-	`
+	if status == "declined" {
+		// Update declined row to pending
+		_, err = r.db.Exec(`UPDATE followers SET status = ?, created_at = ? WHERE follower_id = ? AND following_id = ?`, newStatus, time.Now(), followerID, followingID)
+		return err
+	}
 
-	_, err = r.db.Exec(query, uuid.New().String(), followerID, followingID, status, time.Now())
+	// Insert new row
+	_, err = r.db.Exec(`INSERT INTO followers (id, follower_id, following_id, status, created_at) VALUES (?, ?, ?, ?, ?)`, uuid.New().String(), followerID, followingID, newStatus, time.Now())
 	return err
 }
 

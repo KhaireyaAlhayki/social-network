@@ -228,10 +228,27 @@ func (r *Repository) GetByUserID(userID, currentUserID string) ([]*Post, error) 
 		}
 
 		post.User = user
+
+		// Fetch comment count
+		countQuery := "SELECT COUNT(*) FROM comments WHERE post_id = ?"
+		if err := r.db.QueryRow(countQuery, post.ID).Scan(&post.CommentCount); err != nil {
+			post.CommentCount = 0
+		}
+
 		posts = append(posts, post)
 	}
 
 	return posts, nil
+}
+
+func (r *Repository) GetPostCountByUserID(userID string) (int, error) {
+	query := `SELECT COUNT(*) FROM posts WHERE user_id = ?`
+	var count int
+	err := r.db.QueryRow(query, userID).Scan(&count)
+	if err != nil {
+		return 0, err
+	}
+	return count, nil
 }
 
 func (r *Repository) canUserSeePosts(targetUserID, currentUserID string) (bool, error) {

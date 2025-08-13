@@ -29,6 +29,7 @@ const getAvatarUrl = (avatarPath?: string | null) => {
 
 import EditProfile from "./EditProfile";
 import FollowSection from "./FollowSection";
+import UserPosts from "./UserPosts";
 
 export const ProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -173,6 +174,15 @@ export const ProfilePage: React.FC = () => {
               </p>
             </div>
           )}
+        </div>
+        {/* User Posts Section */}
+        <div className="px-8 py-6 border-t border-gray-100">
+          <UserPosts 
+            userId={profile.id} 
+            isOwnProfile={isOwnProfile} 
+            isPublic={profile.is_public}
+            isFollowing={true} // Always true for own profile
+          />
         </div>
       </div>
     </div>

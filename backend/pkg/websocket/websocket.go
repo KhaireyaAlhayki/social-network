@@ -264,15 +264,28 @@ func (h *Hub) SendToUser(userID string, message []byte) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
+	var msg map[string]interface{}
+	_ = json.Unmarshal(message, &msg)
+	log.Printf("[WS] SendToUser - Looking for user %s to send message type: %s", userID, msg["type"])
+
+	found := false
 	for client := range h.clients {
 		if client.UserID == userID {
+			found = true
+			log.Printf("[WS] Found client for user %s, sending message", userID)
 			select {
 			case client.Send <- message:
+				log.Printf("[WS] Successfully sent message to user %s", userID)
 			default:
+				log.Printf("[WS] Failed to send to user %s - client buffer full, disconnecting", userID)
 				close(client.Send)
 				delete(h.clients, client)
 			}
 		}
+	}
+
+	if !found {
+		log.Printf("[WS] WARNING: No active WebSocket connection found for user %s", userID)
 	}
 }
 

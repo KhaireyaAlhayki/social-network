@@ -32,20 +32,23 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
   const connectWebSocket = () => {
     // Prevent infinite reconnection attempts
     if (reconnectAttemptsRef.current >= maxReconnectAttempts) {
-      console.log('Max reconnection attempts reached. Stopping reconnection.');
+      console.log('[WS] Max reconnection attempts reached. Stopping reconnection.');
       return;
     }
 
     if (globalWebSocket && globalWebSocket.readyState !== WebSocket.CLOSED) {
+      console.log('[WS] WebSocket already exists and is not closed, state:', globalWebSocket.readyState);
       return; // Already connected or connecting
     }
 
-    globalWebSocket = new WebSocket('ws://localhost:8080/ws');
+    const wsUrl = 'ws://localhost:8080/ws';
+    console.log('[WS] Creating new WebSocket connection to:', wsUrl);
+    globalWebSocket = new WebSocket(wsUrl);
 
     globalWebSocket.onopen = () => {
       setIsConnected(true);
       reconnectAttemptsRef.current = 0; // Reset attempts on successful connection
-      console.log('WebSocket connected');
+      console.log('[WS] WebSocket connected');
       // Clear any pending reconnection timeout
       if (reconnectTimeoutRef.current) {
         clearTimeout(reconnectTimeoutRef.current);
@@ -54,11 +57,23 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
     };
 
     globalWebSocket.onmessage = (event) => {
-      const message = JSON.parse(event.data);
+      console.log('[WS] Raw message received:', event.data);
+      let message;
+      try {
+        message = JSON.parse(event.data);
+        console.log('[WS] Parsed message:', message);
+      } catch (e) {
+        console.error('[WS] Failed to parse message:', e);
+        return;
+      }
       
       // Update last message
       setLastMessage(message);
-      messageListeners.forEach(listener => listener(message));
+      console.log('[WS] Dispatching to', messageListeners.size, 'listeners');
+      messageListeners.forEach((listener, idx) => {
+        console.log(`[WS] Dispatching to listener #${idx}`);
+        listener(message);
+      });
       
       // Handle status updates
       if (message.type === 'status_update') {
@@ -71,7 +86,7 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
 
     globalWebSocket.onclose = (event) => {
       setIsConnected(false);
-      console.log('WebSocket disconnected');
+      console.log('[WS] WebSocket disconnected');
       
       // Only attempt to reconnect if it wasn't a server closure
       if (event.code !== 1000) { // 1000 = normal closure
@@ -85,36 +100,46 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
         // Attempt to reconnect after 3 seconds (with exponential backoff)
         const delay = Math.min(3000 * Math.pow(1.5, reconnectAttemptsRef.current - 1), 30000);
         reconnectTimeoutRef.current = setTimeout(() => {
-          console.log(`Attempting to reconnect... (attempt ${reconnectAttemptsRef.current}/${maxReconnectAttempts})`);
+          console.log(`[WS] Attempting to reconnect... (attempt ${reconnectAttemptsRef.current}/${maxReconnectAttempts})`);
           connectWebSocket();
         }, delay);
       } else {
         // Normal closure - don't reconnect
-        console.log('WebSocket closed normally');
+        console.log('[WS] WebSocket closed normally');
       }
     };
 
     globalWebSocket.onerror = (error) => {
-      console.error('WebSocket error:', error);
+      console.error('[WS] WebSocket error:', error);
     };
   };
 
   // 5. WebSocket initialization and management
   useEffect(() => {
-    if (initialized.current) return;
+    if (initialized.current) {
+      console.log('[WS] WebSocket already initialized');
+      return;
+    }
+    
+    console.log('[WS] Initializing WebSocket...');
     initialized.current = true;
 
     connectWebSocket();
 
     // Add component-specific listeners
-    const messageListener = (message: any) => setLastMessage(message);
+    const messageListener = (message: any) => {
+      console.log('[WS] Global message received:', message);
+      setLastMessage(message);
+    };
     messageListeners.add(messageListener);
 
     return () => {
+      console.log('[WS] Cleaning up WebSocket listeners');
       // Cleanup listeners when component unmounts
       messageListeners.delete(messageListener);
       // Clear reconnection timeout
       if (reconnectTimeoutRef.current) {
+        console.log('[WS] Clearing reconnection timeout');
         clearTimeout(reconnectTimeoutRef.current);
       }
     };
