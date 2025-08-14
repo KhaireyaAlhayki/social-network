@@ -197,7 +197,7 @@ export default function PostPage({ params }: { params: { id: string } }) {
         className="mb-4 flex items-center space-x-2 text-blue-600 hover:underline"
         onClick={() => {
           if (groupId) {
-            router.push(`/groups/${groupId}`);
+            router.push(`/dashboard?group=${groupId}`);
           } else {
             router.push('/dashboard');
           }

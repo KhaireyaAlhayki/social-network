@@ -113,9 +113,16 @@ interface Post {
 }
 interface GroupDetailPageProps {
   groupId?: string;
+  onOpenGroupChat?: (groupId: string) => void;
 }
 
-export default function GroupDetailPage({ groupId: propGroupId }: GroupDetailPageProps = {}) {
+export default function GroupDetailPage({ 
+  groupId: propGroupId, 
+  onOpenGroupChat 
+}: { 
+  groupId?: string;
+  onOpenGroupChat?: (groupId: string) => void;
+}) {
   const params = useParams()
   const router = useRouter()
   const groupId = propGroupId || (params.id as string)
@@ -477,13 +484,23 @@ export default function GroupDetailPage({ groupId: propGroupId }: GroupDetailPag
           <div className="flex items-center gap-3">
             {group.is_member ? (
               <>
-                <Link
-                  href={`/groups/${groupId}/chat`}
-                  className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
-                  title="Group Chat"
-                >
-                  <MessageCircle className="w-5 h-5" />
-                </Link>
+                {onOpenGroupChat ? (
+                  <button
+                    onClick={() => onOpenGroupChat(groupId)}
+                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                    title="Group Chat"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                  </button>
+                ) : (
+                  <Link
+                    href={`/groups/${groupId}/chat`}
+                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                    title="Group Chat"
+                  >
+                    <MessageCircle className="w-5 h-5" />
+                  </Link>
+                )}
                 {group.is_creator ? (
                   <Link
                     href={`/groups/${groupId}/settings`}
@@ -1109,7 +1126,20 @@ export default function GroupDetailPage({ groupId: propGroupId }: GroupDetailPag
                 {/* Members can access all features */}
                 {group.is_member ? (
                   <>
-                    {/* Group Chat removed - accessible via dashboard unified chat menu */}
+                    <button
+                      onClick={() => {
+                        if (onOpenGroupChat) {
+                          onOpenGroupChat(groupId);
+                        } else {
+                          // Fallback for standalone usage
+                          window.location.href = `/groups/${groupId}/chat`;
+                        }
+                      }}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"
+                    >
+                      <MessageCircle className="w-5 h-5" />
+                      Group Chat
+                    </button>
                     <button
                       onClick={() => setActiveTab('events')}
                       className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"

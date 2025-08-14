@@ -1,18 +1,18 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import api from '../../lib/axios';
 import toast from 'react-hot-toast';
-import { User, LogOut, Home, Users, MessageCircle, Bell, Settings } from 'lucide-react';
+import { User, MessageCircle, Users, Bell, Calendar, Settings, Home, UserPlus, Plus, Paperclip, X, Smile, LogOut } from 'lucide-react';
+import { useWebSocket } from '../../lib/useWebSocket';
+import Chat from '../chat/chat';
+import GroupChat from '../chat/groupChat';
+//import EmojiPicker from 'emoji-picker-react';
 import { ProfilePage } from '../profile/page';
 import PeoplePage from './PeoplePage';
 import GroupsPage from '../groups/page';
 import GroupDetailPage from '../groups/[id]/page';
-import React, { useRef, useCallback } from 'react';
-import Link from 'next/link';
-import { WebSocketProvider, useWebSocket } from '../../lib/useWebSocket';
-import Chat from '../chat/chat';
 import { fetchEligibleUsers } from '../../lib/fetchEligibleUsers';
 import ConversationList from '../chat/conversationList';
 import type { User as ChatUser } from '../../lib/fetchEligibleUsers';
@@ -33,7 +33,8 @@ interface Follower {
 
 function DashboardContent() {
   // All hooks at the top
-  const { lastMessage } = useWebSocket(); // Get WebSocket message
+  const { send, lastMessage, userStatus, isConnected } = useWebSocket(); // Get WebSocket message
+  const searchParams = useSearchParams();
   const [chatState, setChatState] = useState<{
     isOpen: boolean;
     recipient: ChatUser | null;
@@ -55,6 +56,9 @@ function DashboardContent() {
     private: { [userId: string]: number };
     groups: { [groupId: string]: number };
   }>({ private: {}, groups: {} });
+  
+  // Track processed message IDs to prevent duplicate counting
+  const [processedMessageIds, setProcessedMessageIds] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null); 
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -93,6 +97,21 @@ function DashboardContent() {
     fetchPosts();
     fetchNotifications();
   }, []);
+
+  // Handle URL parameters for group selection
+  useEffect(() => {
+    const groupParam = searchParams.get('group');
+    if (groupParam && userGroups.length > 0) {
+      // Check if the group exists in user's groups
+      const groupExists = userGroups.find(g => g.id === groupParam);
+      if (groupExists) {
+        setSelectedPage('groups');
+        setSelectedGroupId(groupParam);
+        // Clear the URL parameter after processing
+        router.replace('/dashboard');
+      }
+    }
+  }, [searchParams, userGroups, router]);
 
   // Load unread counts from localStorage on mount
   useEffect(() => {
@@ -166,41 +185,67 @@ function DashboardContent() {
   useEffect(() => {
     if (!lastMessage || !user) return;
 
-    // Handle unread message counts for notifications
+    // Handle unread message counts for notifications with message ID tracking
     if (lastMessage.type === 'private_message' && lastMessage.sender_id !== user.id) {
-      // Increment unread count for private messages
-      setUnreadCounts(prev => {
-        const newCounts = {
-          ...prev,
-          private: {
-            ...prev.private,
-            [lastMessage.sender_id]: (prev.private[lastMessage.sender_id] || 0) + 1
-          }
-        };
-        // Save to localStorage immediately
-        const storageKey = `unreadCounts_${user.id}`;
-        console.log('[DEBUG] WebSocket - Saving private message unread count:', newCounts);
-        localStorage.setItem(storageKey, JSON.stringify(newCounts));
-        return newCounts;
-      });
+      // Create unique message ID for deduplication
+      const messageId = lastMessage.message_id || lastMessage.id || `${lastMessage.sender_id}-${lastMessage.timestamp}`;
+      
+      // Only process if we haven't seen this message before
+      if (!processedMessageIds.includes(messageId)) {
+        console.log('[DEBUG] Processing new private message ID:', messageId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, messageId].slice(-1000));
+        
+        // Increment unread count for private messages
+        setUnreadCounts(prev => {
+          const newCounts = {
+            ...prev,
+            private: {
+              ...prev.private,
+              [lastMessage.sender_id]: (prev.private[lastMessage.sender_id] || 0) + 1
+            }
+          };
+          // Save to localStorage immediately
+          const storageKey = `unreadCounts_${user.id}`;
+          console.log('[DEBUG] WebSocket - Saving private message unread count:', newCounts);
+          localStorage.setItem(storageKey, JSON.stringify(newCounts));
+          return newCounts;
+        });
+      } else {
+        console.log('[DEBUG] Skipping duplicate private message ID:', messageId);
+      }
     }
     
     if (lastMessage.type === 'group_message' && lastMessage.sender_id !== user.id) {
-      // Increment unread count for group messages
-      setUnreadCounts(prev => {
-        const newCounts = {
-          ...prev,
-          groups: {
-            ...prev.groups,
-            [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1
-          }
-        };
-        // Save to localStorage immediately
-        const storageKey = `unreadCounts_${user.id}`;
-        console.log('[DEBUG] WebSocket - Saving group message unread count:', newCounts);
-        localStorage.setItem(storageKey, JSON.stringify(newCounts));
-        return newCounts;
-      });
+      // Create unique message ID for deduplication
+      const messageId = lastMessage.message_id || lastMessage.id || `${lastMessage.group_id}-${lastMessage.sender_id}-${lastMessage.timestamp}`;
+      
+      // Only process if we haven't seen this message before
+      if (!processedMessageIds.includes(messageId)) {
+        console.log('[DEBUG] Processing new group message ID:', messageId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, messageId].slice(-1000));
+        
+        // Increment unread count for group messages
+        setUnreadCounts(prev => {
+          const newCounts = {
+            ...prev,
+            groups: {
+              ...prev.groups,
+              [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1
+            }
+          };
+          // Save to localStorage immediately
+          const storageKey = `unreadCounts_${user.id}`;
+          console.log('[DEBUG] WebSocket - Saving group message unread count:', newCounts);
+          localStorage.setItem(storageKey, JSON.stringify(newCounts));
+          return newCounts;
+        });
+      } else {
+        console.log('[DEBUG] Skipping duplicate group message ID:', messageId);
+      }
     }
 
     // Handle group event notifications
@@ -430,6 +475,21 @@ function DashboardContent() {
     }
     return avatarPath;
   };
+
+  // Handle opening group chat from group detail page
+  const handleOpenGroupChat = useCallback((groupId: string) => {
+    // Open chat with group chat tab selected (keep group detail view open)
+    setChatState({
+      isOpen: true,
+      recipient: null,
+      showUserList: false,
+      chatType: 'group',
+      selectedGroupId: groupId
+    });
+    
+    // Clear any unread count for this group
+    clearGroupUnreadCount(groupId);
+  }, []);
 
   // Fetch user groups for group chat
   const fetchUserGroups = async () => {
@@ -780,7 +840,7 @@ if (!user) {
                   </svg>
                   Back to Groups
                 </button>
-                <GroupDetailPage groupId={selectedGroupId} />
+                <GroupDetailPage groupId={selectedGroupId} onOpenGroupChat={handleOpenGroupChat} />
               </div>
             ) : (
               <GroupsPage onGroupSelect={setSelectedGroupId} />
@@ -1005,7 +1065,7 @@ if (!user) {
                 ) : (
                   (posts ?? []).map(post => (
                     <div key={post.id} className="card p-6 mb-4">
-                      <Link href={`/posts/${post.id}`} className="block cursor-pointer" style={{ textDecoration: 'none', color: 'inherit' }}>
+                      <div className="block" style={{ textDecoration: 'none', color: 'inherit' }}>
                         <div className="flex items-center space-x-3 mb-4">
                           <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
                             {post.user && post.user.avatar_path ? (
@@ -1024,12 +1084,15 @@ if (!user) {
                           <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
                         )}
                         <div className="text-xs text-gray-400">Privacy: {post.privacy}</div>
-                      </Link>
+                      </div>
                       <div className="flex justify-end mt-2">
-                        <Link href={`/posts/${post.id}`} className="flex items-center space-x-1 text-blue-500 hover:underline">
+                        <button 
+                          onClick={() => router.push(`/posts/${post.id}`)}
+                          className="flex items-center space-x-1 text-blue-500 hover:underline"
+                        >
                           <MessageCircle className="h-5 w-5" />
                           <span>Comment{post.comment_count === 1 ? '' : 's'} ({post.comment_count ?? 0})</span>
-                        </Link>
+                        </button>
                       </div>
                     </div>
                   ))
@@ -1040,7 +1103,7 @@ if (!user) {
         </div>
       </main>
       {chatState.isOpen && (
-        <div className="fixed bottom-0 right-0 w-full md:w-[480px] h-[500px] bg-white shadow-lg rounded-t-lg border border-gray-200 flex flex-col z-50">
+        <div className="fixed bottom-0 right-0 w-full md:w-[540px] h-[560px] bg-white shadow-lg rounded-t-lg border border-gray-200 flex flex-col z-50">
           <div className="flex justify-between items-center p-3 border-b bg-gray-50">
             <h3 className="font-medium">
               {chatState.recipient 
@@ -1224,10 +1287,20 @@ if (!user) {
                   onMessageActivity={handleMessageActivity}
                 />
               ) : chatState.selectedGroupId ? (
-                <iframe
-                  src={`/groups/${chatState.selectedGroupId}/chat?from=dashboard`}
-                  className="w-full h-full border-0"
-                  title="Group Chat"
+                <GroupChat
+                  currentUser={{
+                    id: user.id,
+                    name: `${user.first_name} ${user.last_name}`,
+                    avatar: getAvatarUrl(user.avatar_path)
+                  }}
+                  groupId={chatState.selectedGroupId}
+                  groupName={userGroups.find(g => g.id === chatState.selectedGroupId)?.name || 'Group Chat'}
+                  onClose={() => setChatState(prev => ({
+                    ...prev,
+                    showUserList: true,
+                    selectedGroupId: undefined
+                  }))}
+                  onMessageActivity={clearGroupUnreadCount}
                 />
               ) : (
                 <div className="flex items-center justify-center h-full text-gray-500">
@@ -1246,9 +1319,5 @@ if (!user) {
 }
 
 export default function DashboardPage() {
-  return (
-    <WebSocketProvider>
-      <DashboardContent />
-    </WebSocketProvider>
-  );
+  return <DashboardContent />;
 }

@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "@/lib/types";
+import { Paperclip, X } from "lucide-react";
 
 type Message = {
   id: string;
@@ -24,6 +25,9 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const hasInitialScrolledRef = useRef(false);
   const [showEmojis, setShowEmojis] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
   
   useEffect(() => {
@@ -171,6 +175,86 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     console.log('Clicked message:', msg);
   };
 
+  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      // Check file type (images and GIFs only)
+      if (!file.type.startsWith('image/')) {
+        alert('Please select an image or GIF file');
+        return;
+      }
+      // Check file size (max 10MB)
+      if (file.size > 10 * 1024 * 1024) {
+        alert('File size must be less than 10MB');
+        return;
+      }
+      setSelectedFile(file);
+    }
+  };
+
+  const handleSendWithFile = async () => {
+    if (!selectedFile || uploading || !isConnected) return;
+
+    setUploading(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', selectedFile);
+
+      const response = await fetch('/api/upload', {
+        method: 'POST',
+        body: formData,
+        credentials: 'include'
+      });
+
+      if (response.ok) {
+        const result = await response.json();
+        
+        // Send message with file URL
+        const messageId = `temp_${Date.now()}_${Math.random()}`;
+        const newMessage = {
+          type: "private_message",
+          id: messageId,
+          message_id: messageId,
+          sender_id: currentUser.id,
+          recipient_id: recipient.id,
+          content: result.file_path,
+          timestamp: Date.now(),
+          chat_type: "dm",
+          is_file: true
+        };
+
+        send(newMessage);
+
+        // Add to local state immediately
+        setMessages(prev => [...prev, {
+          id: messageId,
+          sender_id: currentUser.id,
+          content: result.file_path,
+          timestamp: Date.now()
+        }]);
+
+        setSelectedFile(null);
+        if (fileInputRef.current) {
+          fileInputRef.current.value = '';
+        }
+      } else {
+        alert('Failed to upload file');
+      }
+    } catch (error) {
+      console.error('File upload error:', error);
+      alert('Failed to upload file');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const removeSelectedFile = () => {
+    setSelectedFile(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
+
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Chat header */}
@@ -224,7 +308,16 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
                     : 'bg-gray-200'
                 }`}
               >
-                <p>{msg.content}</p>
+                {msg.content.startsWith('/static/uploads/') ? (
+                  <img 
+                    src={`http://localhost:8080${msg.content}`} 
+                    alt="Shared image" 
+                    className="max-w-48 max-h-32 object-cover rounded-lg cursor-pointer"
+                    onClick={() => window.open(`http://localhost:8080${msg.content}`, '_blank')}
+                  />
+                ) : (
+                  <p>{msg.content}</p>
+                )}
                 <p className={`text-xs mt-1 ${
                   msg.sender_id === currentUser.id 
                     ? 'text-blue-100' 
@@ -254,6 +347,25 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
             Connecting...
           </div>
         )}
+        
+        {/* File preview */}
+        {selectedFile && (
+          <div className="mb-2 p-2 bg-blue-50 border border-blue-200 rounded-lg flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <Paperclip className="h-4 w-4 text-blue-600" />
+              <span className="text-sm text-blue-800">{selectedFile.name}</span>
+              <span className="text-xs text-blue-600">({(selectedFile.size / 1024 / 1024).toFixed(2)} MB)</span>
+            </div>
+            <button
+              onClick={removeSelectedFile}
+              className="p-1 text-red-600 hover:text-red-800"
+              title="Remove file"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         <div className="flex items-center space-x-2 mt-2">
           <button
             type="button"
@@ -263,6 +375,24 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           >
             😊
           </button>
+          
+          <input
+            type="file"
+            ref={fileInputRef}
+            onChange={handleFileSelect}
+            accept="image/*"
+            className="hidden"
+          />
+          <button
+            type="button"
+            onClick={() => fileInputRef.current?.click()}
+            className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+            aria-label="Upload file"
+            disabled={uploading}
+          >
+            <Paperclip className="h-5 w-5" />
+          </button>
+          
           {showEmojis && (
             <div className="absolute bottom-12 right-0 bg-white border rounded shadow p-2 flex flex-wrap w-64 z-50">
               {emojiList.map(emoji => (
@@ -283,16 +413,17 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           <input
             value={input}
             onChange={handleInputChange}
-            onKeyDown={e => e.key === 'Enter' && handleSend()}
+            onKeyDown={e => e.key === 'Enter' && !selectedFile && handleSend()}
             className="flex-1 border rounded px-3 py-2 mr-2"
             placeholder="Type a message..."
+            disabled={selectedFile !== null}
           />
           <button
-            onClick={handleSend}
-            className="px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700 disabled:opacity-50"
-            disabled={!input.trim() || !isConnected}
+            onClick={selectedFile ? handleSendWithFile : handleSend}
+            className="px-4 py-2 bg-blue-600 text-white rounded hover:bg-blue-700 disabled:opacity-50"
+            disabled={(!input.trim() && !selectedFile) || !isConnected || uploading}
           >
-            Send
+            {uploading ? 'Uploading...' : 'Send'}
           </button>
         </div>
       </div>

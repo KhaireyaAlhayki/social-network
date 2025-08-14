@@ -1381,30 +1381,41 @@ func (s *Server) handleGetUserSentInvitations(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) {
+	log.Printf("handleAcceptInvitation: Starting invitation acceptance")
+	
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
+		log.Printf("handleAcceptInvitation: No user in context")
 		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
 
 	vars := mux.Vars(r)
 	invitationID := vars["id"]
+	log.Printf("handleAcceptInvitation: Processing invitation ID: %s for user ID: %s", invitationID, currentUser.ID)
 
 	// Get invitation details to determine if it's a join request or regular invitation
 	invitation, err := s.groupRepo.GetInvitationByID(invitationID)
 	if err != nil {
+		log.Printf("handleAcceptInvitation: Error getting invitation by ID: %v", err)
 		auth.WriteError(w, http.StatusNotFound, "Invitation not found")
 		return
 	}
+	
+	log.Printf("handleAcceptInvitation: Found invitation - InviterID: %s, InviteeID: %s, GroupID: %s, Status: %s", 
+		invitation.InviterID, invitation.InviteeID, invitation.GroupID, invitation.Status)
 
 	// For join requests: inviter wants to join, invitee (current user) is the group creator
 	// For regular invitations: inviter invites, invitee (current user) accepts
 	if invitation.InviteeID == currentUser.ID {
+		log.Printf("handleAcceptInvitation: Current user is invitee, calling AcceptInvitationAsCreator")
 		// This is either a regular invitation or the current user is the group creator accepting a join request
 		if err := s.groupRepo.AcceptInvitationAsCreator(invitationID, currentUser.ID); err != nil {
+			log.Printf("handleAcceptInvitation: Error in AcceptInvitationAsCreator: %v", err)
 			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
 			return
 		}
+		log.Printf("handleAcceptInvitation: Successfully accepted invitation as creator")
 		
 		// Send notification to the user who requested to join
 		if invitation.InviterID != currentUser.ID {
@@ -1449,13 +1460,17 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			s.wsHub.SendToUser(currentUser.ID, creatorNotificationBytes) // Send to group creator
 		}
 	} else {
+		log.Printf("handleAcceptInvitation: Current user is not invitee, calling regular AcceptInvitation")
 		// This is a regular invitation where current user is accepting
 		if err := s.groupRepo.AcceptInvitation(invitationID, currentUser.ID); err != nil {
+			log.Printf("handleAcceptInvitation: Error in AcceptInvitation: %v", err)
 			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
 			return
 		}
+		log.Printf("handleAcceptInvitation: Successfully accepted regular invitation")
 	}
 
+	log.Printf("handleAcceptInvitation: Invitation acceptance completed successfully")
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation accepted successfully"})
 }
 

@@ -11,6 +11,63 @@ export default function FollowWSListener() {
     console.log('[WS] Received message:', lastMessage);
     if (!lastMessage) return;
 
+    // Handle private message notifications globally
+    if (lastMessage.type === "message" || lastMessage.type === "private_message") {
+      // Show notification on all pages including dashboard
+      const senderName = lastMessage.sender_name || lastMessage.sender_username || "Someone";
+      const senderAvatar = lastMessage.sender_avatar;
+      
+      toast((t) => (
+        <div className="flex items-center gap-3">
+          {senderAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={senderAvatar.startsWith("/static/") ? `http://localhost:8080${senderAvatar}` : senderAvatar}
+              alt={senderName}
+              className="h-8 w-8 rounded-full object-cover"
+            />
+          ) : (
+            <div className="h-8 w-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-semibold">
+              {String(senderName).charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <div className="font-medium text-gray-900">New Message</div>
+            <div className="text-sm text-gray-700">{senderName}: {lastMessage.content.length > 50 ? lastMessage.content.substring(0, 50) + '...' : lastMessage.content}</div>
+          </div>
+        </div>
+      ), { duration: 4000, id: `message-${lastMessage.sender_id}-${lastMessage.timestamp}` });
+    }
+
+    // Handle group message notifications globally
+    if (lastMessage.type === "group_message") {
+      // Show notification on all pages including dashboard
+      const senderName = lastMessage.sender_name || lastMessage.sender_username || "Someone";
+      const senderAvatar = lastMessage.sender_avatar;
+      const groupName = lastMessage.group_name || "Group";
+      
+      toast((t) => (
+        <div className="flex items-center gap-3">
+          {senderAvatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={senderAvatar.startsWith("/static/") ? `http://localhost:8080${senderAvatar}` : senderAvatar}
+              alt={senderName}
+              className="h-8 w-8 rounded-full object-cover"
+            />
+          ) : (
+            <div className="h-8 w-8 rounded-full bg-green-600 text-white flex items-center justify-center text-sm font-semibold">
+              {String(senderName).charAt(0).toUpperCase()}
+            </div>
+          )}
+          <div>
+            <div className="font-medium text-gray-900">New Group Message</div>
+            <div className="text-sm text-gray-700">{senderName} in {groupName}: {lastMessage.content.length > 40 ? lastMessage.content.substring(0, 40) + '...' : lastMessage.content}</div>
+          </div>
+        </div>
+      ), { duration: 4000, id: `group-message-${lastMessage.group_id}-${lastMessage.timestamp}` });
+    }
+
     if (lastMessage.type === "follow_request") {
       console.log('[WS] Processing follow_request:', lastMessage);
       const name: string = lastMessage.sender_name || "Someone";
