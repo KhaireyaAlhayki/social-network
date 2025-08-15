@@ -13,6 +13,7 @@ interface Group {
   name: string
   description: string
   creator_id: string
+  avatar_path?: string
   created_at: string
   member_count?: number
   is_member?: boolean
@@ -263,6 +264,7 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
           </button>
           <button
             onClick={() => setActiveTab('invitations')}
+            data-tab="invitations"
             className={`px-6 py-2 rounded-md transition-colors ${
               activeTab === 'invitations'
                 ? 'bg-white text-blue-600 shadow-sm'
@@ -428,9 +430,22 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
               <div key={group.id} className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow">
                 <div className="p-6">
                   <div className="flex items-start justify-between mb-4">
-                    <div className="flex-1">
-                      <h3 className="text-lg font-semibold text-gray-900 mb-2">{group.name}</h3>
-                      <p className="text-gray-600 text-sm line-clamp-2">{group.description}</p>
+                    <div className="flex items-start gap-3 flex-1">
+                      <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
+                        {group.avatar_path ? (
+                          <img
+                            src={`http://localhost:8080${group.avatar_path}`}
+                            alt={`${group.name} avatar`}
+                            className="w-12 h-12 rounded-lg object-cover"
+                          />
+                        ) : (
+                          <Users className="w-6 h-6 text-blue-600" />
+                        )}
+                      </div>
+                      <div className="flex-1">
+                        <h3 className="text-lg font-semibold text-gray-900 mb-2">{group.name}</h3>
+                        <p className="text-gray-600 text-sm line-clamp-2">{group.description}</p>
+                      </div>
                     </div>
                   </div>
                   

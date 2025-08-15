@@ -26,6 +26,7 @@ interface Group {
   name: string
   description: string
   creator_id: string
+  avatar_path?: string
   created_at: string
   member_count?: number
   is_member?: boolean
@@ -152,6 +153,19 @@ export default function GroupDetailPage({
   const [submitting, setSubmitting] = useState(false)
   const [feedLoading, setFeedLoading] = useState(true)
   const [isInIframe, setIsInIframe] = useState(false)
+  
+  // Avatar update state
+  const [showAvatarUpdate, setShowAvatarUpdate] = useState(false)
+  const [newAvatar, setNewAvatar] = useState<File | null>(null)
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null)
+  const [updatingAvatar, setUpdatingAvatar] = useState(false)
+  
+  // User invitation state
+  const [showInviteModal, setShowInviteModal] = useState(false)
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchResults, setSearchResults] = useState<User[]>([])
+  const [selectedUsers, setSelectedUsers] = useState<User[]>([])
+  const [inviting, setInviting] = useState(false)
 
   useEffect(() => {
     if (groupId) {
@@ -256,6 +270,8 @@ export default function GroupDetailPage({
     try {
       const formData = new FormData()
       formData.append('content', postContent)
+      formData.append('group_id', groupId)
+      
       if (postImage) {
         formData.append('image', postImage)
       }
@@ -279,6 +295,116 @@ export default function GroupDetailPage({
     }
   }
 
+  const handleAvatarSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (!file.type.startsWith('image/')) {
+        toast.error('Please select an image file')
+        return
+      }
+      if (file.size > 10 * 1024 * 1024) {
+        toast.error('Image must be less than 10MB')
+        return
+      }
+      setNewAvatar(file)
+      const reader = new FileReader()
+      reader.onload = (e) => setAvatarPreview(e.target?.result as string)
+      reader.readAsDataURL(file)
+    }
+  }
+
+  const handleAvatarUpdate = async () => {
+    if (!newAvatar) return
+
+    setUpdatingAvatar(true)
+    try {
+      const formData = new FormData()
+      formData.append('avatar', newAvatar)
+
+      const response = await axios.put(`http://localhost:8080/api/groups/${groupId}/avatar`, formData, {
+        withCredentials: true,
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        }
+      })
+
+      // Update group state immediately with the returned data
+      if (response.data) {
+        setGroup(response.data)
+      }
+
+      toast.success('Group avatar updated successfully!')
+      setShowAvatarUpdate(false)
+      setNewAvatar(null)
+      setAvatarPreview(null)
+      
+      // Also refresh group data to ensure consistency
+      setTimeout(() => {
+        fetchGroupData()
+      }, 500)
+    } catch (error: any) {
+      console.error('Error updating avatar:', error)
+      toast.error(error.response?.data?.error || 'Failed to update avatar')
+    } finally {
+      setUpdatingAvatar(false)
+    }
+  }
+
+  const searchUsers = async (query: string) => {
+    if (!query.trim()) {
+      setSearchResults([])
+      return
+    }
+
+    try {
+      const response = await axios.get(`http://localhost:8080/api/users/search?q=${encodeURIComponent(query)}`, {
+        withCredentials: true
+      })
+      setSearchResults(response.data || [])
+    } catch (error) {
+      console.error('Error searching users:', error)
+      setSearchResults([])
+    }
+  }
+
+  const handleUserSelect = (user: User) => {
+    if (!selectedUsers.find(u => u.id === user.id)) {
+      setSelectedUsers([...selectedUsers, user])
+    }
+    setSearchQuery('')
+    setSearchResults([])
+  }
+
+  const handleUserRemove = (userId: string) => {
+    setSelectedUsers(selectedUsers.filter(u => u.id !== userId))
+  }
+
+  const handleInviteUsers = async () => {
+    if (selectedUsers.length === 0) return
+
+    setInviting(true)
+    try {
+      const promises = selectedUsers.map(user =>
+        axios.post(`http://localhost:8080/api/groups/${groupId}/invite`, {
+          user_id: user.id
+        }, {
+          withCredentials: true
+        })
+      )
+
+      await Promise.all(promises)
+      toast.success(`Invited ${selectedUsers.length} user${selectedUsers.length > 1 ? 's' : ''} successfully!`)
+      setShowInviteModal(false)
+      setSelectedUsers([])
+      setSearchQuery('')
+      setSearchResults([])
+    } catch (error: any) {
+      console.error('Error inviting users:', error)
+      toast.error(error.response?.data?.error || 'Failed to invite users')
+    } finally {
+      setInviting(false)
+    }
+  }
 
   const createEvent = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -462,21 +588,28 @@ export default function GroupDetailPage({
       <div className="max-w-6xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">
-          <Link
-            href="/groups"
-            className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
-          </Link>
-          <div className="flex-1">
-            <h1 className="text-3xl font-bold text-gray-900">{group.name}</h1>
-            <p className="text-gray-600 mt-2">{group.description}</p>
-            <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
-              <span className="flex items-center gap-1">
-                <Users className="w-4 h-4" />
-                {group.member_count || 0} members
-              </span>
-              <span>Created {new Date(group.created_at).toLocaleDateString()}</span>
+          <div className="flex items-start gap-4 flex-1">
+            <div className="w-16 h-16 bg-blue-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
+              {group.avatar_path ? (
+                <img
+                  src={`http://localhost:8080${group.avatar_path}`}
+                  alt={`${group.name} avatar`}
+                  className="w-16 h-16 rounded-lg object-cover"
+                />
+              ) : (
+                <Users className="w-8 h-8 text-blue-600" />
+              )}
+            </div>
+            <div className="flex-1">
+              <h1 className="text-3xl font-bold text-gray-900">{group.name}</h1>
+              <p className="text-gray-600 mt-2">{group.description}</p>
+              <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
+                <span className="flex items-center gap-1">
+                  <Users className="w-4 h-4" />
+                  {group.member_count || 0} members
+                </span>
+                <span>Created {new Date(group.created_at).toLocaleDateString()}</span>
+              </div>
             </div>
           </div>
           
@@ -502,12 +635,28 @@ export default function GroupDetailPage({
                   </Link>
                 )}
                 {group.is_creator ? (
-                  <Link
-                    href={`/groups/${groupId}/settings`}
-                    className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
-                  >
-                    <Settings className="w-5 h-5" />
-                  </Link>
+                  <>
+                    <button
+                      onClick={() => setShowAvatarUpdate(true)}
+                      className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                      title="Update Avatar"
+                    >
+                      <Image className="w-5 h-5" />
+                    </button>
+                    <button
+                      onClick={() => setShowInviteModal(true)}
+                      className="p-2 text-gray-600 hover:text-green-600 transition-colors"
+                      title="Invite Users"
+                    >
+                      <UserPlus className="w-5 h-5" />
+                    </button>
+                    <Link
+                      href={`/groups/${groupId}/settings`}
+                      className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
+                    >
+                      <Settings className="w-5 h-5" />
+                    </Link>
+                  </>
                 ) : (
                   <button
                     onClick={leaveGroup}
@@ -561,6 +710,7 @@ export default function GroupDetailPage({
           </button>
           <button
             onClick={() => setActiveTab('events')}
+            data-tab="events"
             className={`px-6 py-2 rounded-md transition-colors ${
               activeTab === 'events'
                 ? 'bg-white text-blue-600 shadow-sm'
@@ -1187,6 +1337,191 @@ export default function GroupDetailPage({
             </div>
           </div>
         </div>
+
+        {/* Avatar Update Modal */}
+        {showAvatarUpdate && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Update Group Avatar</h3>
+              
+              <div className="space-y-4">
+                <div className="flex justify-center">
+                  <div className="w-24 h-24 bg-gray-100 rounded-lg flex items-center justify-center overflow-hidden">
+                    {avatarPreview ? (
+                      <img
+                        src={avatarPreview}
+                        alt="Avatar preview"
+                        className="w-24 h-24 rounded-lg object-cover"
+                      />
+                    ) : group.avatar_path ? (
+                      <img
+                        src={`http://localhost:8080${group.avatar_path}`}
+                        alt="Current avatar"
+                        className="w-24 h-24 rounded-lg object-cover"
+                      />
+                    ) : (
+                      <Users className="w-12 h-12 text-gray-400" />
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Choose new avatar
+                  </label>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarSelect}
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                  <p className="text-xs text-gray-500 mt-1">Max size: 10MB</p>
+                </div>
+
+                <div className="flex gap-3 pt-4">
+                  <button
+                    onClick={() => {
+                      setShowAvatarUpdate(false)
+                      setNewAvatar(null)
+                      setAvatarPreview(null)
+                    }}
+                    className="flex-1 px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleAvatarUpdate}
+                    disabled={!newAvatar || updatingAvatar}
+                    className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {updatingAvatar ? 'Updating...' : 'Update Avatar'}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Invite Users Modal */}
+        {showInviteModal && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4 max-h-[80vh] overflow-y-auto">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Invite Users to Group</h3>
+              
+              <div className="space-y-4">
+                <div>
+                  <label className="block text-sm font-medium text-gray-700 mb-2">
+                    Search users
+                  </label>
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value)
+                      searchUsers(e.target.value)
+                    }}
+                    placeholder="Type to search users..."
+                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                  />
+                </div>
+
+                {/* Search Results */}
+                {searchResults.length > 0 && (
+                  <div className="border border-gray-200 rounded-lg max-h-40 overflow-y-auto">
+                    {searchResults.map((user) => (
+                      <button
+                        key={user.id}
+                        onClick={() => handleUserSelect(user)}
+                        className="w-full p-3 text-left hover:bg-gray-50 flex items-center gap-3 border-b border-gray-100 last:border-b-0"
+                      >
+                        <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center overflow-hidden flex-shrink-0">
+                          {user.avatar_path ? (
+                            <img
+                              src={getAvatarUrl(user.avatar_path)}
+                              alt={`${user.first_name} ${user.last_name}`}
+                              className="w-8 h-8 rounded-full object-cover"
+                            />
+                          ) : (
+                            <User className="w-4 h-4 text-gray-500" />
+                          )}
+                        </div>
+                        <div>
+                          <div className="font-medium text-gray-900">
+                            {user.first_name} {user.last_name}
+                          </div>
+                          {user.nickname && (
+                            <div className="text-sm text-gray-500">@{user.nickname}</div>
+                          )}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {/* Selected Users */}
+                {selectedUsers.length > 0 && (
+                  <div>
+                    <label className="block text-sm font-medium text-gray-700 mb-2">
+                      Selected users ({selectedUsers.length})
+                    </label>
+                    <div className="space-y-2 max-h-32 overflow-y-auto">
+                      {selectedUsers.map((user) => (
+                        <div
+                          key={user.id}
+                          className="flex items-center justify-between p-2 bg-blue-50 rounded-lg"
+                        >
+                          <div className="flex items-center gap-2">
+                            <div className="w-6 h-6 bg-gray-200 rounded-full flex items-center justify-center overflow-hidden flex-shrink-0">
+                              {user.avatar_path ? (
+                                <img
+                                  src={getAvatarUrl(user.avatar_path)}
+                                  alt={`${user.first_name} ${user.last_name}`}
+                                  className="w-6 h-6 rounded-full object-cover"
+                                />
+                              ) : (
+                                <User className="w-3 h-3 text-gray-500" />
+                              )}
+                            </div>
+                            <span className="text-sm font-medium text-gray-900">
+                              {user.first_name} {user.last_name}
+                            </span>
+                          </div>
+                          <button
+                            onClick={() => handleUserRemove(user.id)}
+                            className="text-red-600 hover:text-red-800 text-sm"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="flex gap-3 pt-4">
+                  <button
+                    onClick={() => {
+                      setShowInviteModal(false)
+                      setSelectedUsers([])
+                      setSearchQuery('')
+                      setSearchResults([])
+                    }}
+                    className="flex-1 px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    onClick={handleInviteUsers}
+                    disabled={selectedUsers.length === 0 || inviting}
+                    className="flex-1 px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-400 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {inviting ? 'Inviting...' : `Invite ${selectedUsers.length} User${selectedUsers.length !== 1 ? 's' : ''}`}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   )

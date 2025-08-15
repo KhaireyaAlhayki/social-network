@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "@/lib/types";
 import { Paperclip, X } from "lucide-react";
+import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
 
 type Message = {
   id: string;
@@ -29,6 +30,16 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
+  
+  // Mark this private chat as active to suppress global toasts
+  useEffect(() => {
+    if (recipient?.id) {
+      setActiveChat({ type: 'private', userId: recipient.id });
+    }
+    return () => {
+      clearActiveChat();
+    };
+  }, [recipient?.id]);
   
   useEffect(() => {
     if (lastMessage?.type === 'private_message' && 

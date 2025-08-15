@@ -100,15 +100,25 @@ function DashboardContent() {
 
   // Handle URL parameters for group selection
   useEffect(() => {
-    const groupParam = searchParams.get('group');
-    if (groupParam && userGroups.length > 0) {
-      // Check if the group exists in user's groups
-      const groupExists = userGroups.find(g => g.id === groupParam);
-      if (groupExists) {
-        setSelectedPage('groups');
-        setSelectedGroupId(groupParam);
-        // Clear the URL parameter after processing
-        router.replace('/dashboard');
+    const viewParam = searchParams.get('view');
+    const groupParam = searchParams.get('id');
+    
+    if (viewParam === 'group' && groupParam) {
+      setSelectedPage('groups');
+      setSelectedGroupId(groupParam);
+      // Clear the URL parameters after processing
+      router.replace('/dashboard');
+    } else {
+      const oldGroupParam = searchParams.get('group');
+      if (oldGroupParam && userGroups.length > 0) {
+        // Check if the group exists in user's groups
+        const groupExists = userGroups.find(g => g.id === oldGroupParam);
+        if (groupExists) {
+          setSelectedPage('groups');
+          setSelectedGroupId(oldGroupParam);
+          // Clear the URL parameter after processing
+          router.replace('/dashboard');
+        }
       }
     }
   }, [searchParams, userGroups, router]);
@@ -252,25 +262,38 @@ function DashboardContent() {
     if (lastMessage.type === 'group_event' && lastMessage.data) {
       console.log('Received group event notification:', lastMessage.data);
       
-      // Show toast notification
-      toast.success(lastMessage.data.message, {
-        duration: 5000,
-        position: 'top-right',
-      });
+      // Create unique notification ID for deduplication
+      const notificationId = lastMessage.data.event_id || lastMessage.data.group_id + '-' + lastMessage.timestamp;
       
-      // Add to notifications list and increment unread count
-      const newNotification = {
-        id: Date.now().toString(),
-        type: 'group_event',
-        title: 'New Group Event',
-        content: lastMessage.data.message,
-        related_id: lastMessage.data.group_id,
-        is_read: false,
-        created_at: new Date().toISOString()
-      };
-      
-      setNotifications(prev => [newNotification, ...prev]);
-      setUnreadNotificationCount(prev => prev + 1);
+      // Only process if we haven't seen this notification before
+      if (!processedMessageIds.includes(notificationId)) {
+        console.log('[DEBUG] Processing new event notification ID:', notificationId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, notificationId].slice(-1000));
+        
+        // Show toast notification
+        toast.success(lastMessage.data.message, {
+          duration: 5000,
+          position: 'top-right',
+        });
+        
+        // Add to notifications list and increment unread count
+        const newNotification = {
+          id: notificationId,
+          type: 'group_event',
+          title: 'New Group Event',
+          content: lastMessage.data.message,
+          related_id: lastMessage.data.group_id,
+          is_read: false,
+          created_at: new Date().toISOString()
+        };
+        
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      } else {
+        console.log('[DEBUG] Skipping duplicate event notification ID:', notificationId);
+      }
     }
 
     // Handle eligible users updates in real-time
@@ -284,6 +307,132 @@ function DashboardContent() {
       }).catch(error => {
         console.error('Error refreshing eligible users:', error);
       });
+    }
+    
+    // Handle group invitations and join requests in all pages
+    if (lastMessage.type === 'group_invite') {
+      // Create unique notification ID for deduplication
+      const notificationId = lastMessage.data.group_id + '-invite-' + lastMessage.timestamp;
+      
+      // Only process if we haven't seen this notification before
+      if (!processedMessageIds.includes(notificationId)) {
+        console.log('[DEBUG] Processing new group invite notification ID:', notificationId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, notificationId].slice(-1000));
+        
+        // Show toast notification for new group invitation
+        toast.success(`${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}!`)
+        
+        // Add to notifications list and increment unread count
+        const newNotification = {
+          id: notificationId,
+          type: 'group_invite',
+          title: 'Group Invitation',
+          content: `${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}`,
+          related_id: lastMessage.data.group_id,
+          is_read: false,
+          created_at: new Date().toISOString()
+        };
+        
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      } else {
+        console.log('[DEBUG] Skipping duplicate group invite notification ID:', notificationId);
+      }
+    } else if (lastMessage.type === 'join_request') {
+      // Create unique notification ID for deduplication
+      const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
+      
+      // Only process if we haven't seen this notification before
+      if (!processedMessageIds.includes(notificationId)) {
+        console.log('[DEBUG] Processing new join request notification ID:', notificationId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, notificationId].slice(-1000));
+        
+        // Show toast notification for new join request
+        toast(`${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`, {
+          icon: 'ℹ️',
+          duration: 5000,
+        })
+        
+        // Add to notifications list and increment unread count
+        const newNotification = {
+          id: notificationId,
+          type: 'join_request',
+          title: 'Join Request',
+          content: `${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`,
+          related_id: lastMessage.data.group_id,
+          is_read: false,
+          created_at: new Date().toISOString()
+        };
+        
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      } else {
+        console.log('[DEBUG] Skipping duplicate join request notification ID:', notificationId);
+      }
+    } else if (lastMessage.type === 'join_request_accepted') {
+      // Create unique notification ID for deduplication
+      const notificationId = lastMessage.data.group_id + '-accepted-' + lastMessage.timestamp;
+      
+      // Only process if we haven't seen this notification before
+      if (!processedMessageIds.includes(notificationId)) {
+        console.log('[DEBUG] Processing new join request accepted notification ID:', notificationId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, notificationId].slice(-1000));
+        
+        // Show toast notification when your join request is accepted
+        toast.success(`${lastMessage.data.message}`)
+        
+        // Add to notifications list and increment unread count
+        const newNotification = {
+          id: notificationId,
+          type: 'join_request_accepted',
+          title: 'Join Request Accepted',
+          content: lastMessage.data.message,
+          related_id: lastMessage.data.group_id,
+          is_read: false,
+          created_at: new Date().toISOString()
+        };
+        
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      } else {
+        console.log('[DEBUG] Skipping duplicate join request accepted notification ID:', notificationId);
+      }
+    } else if (lastMessage.type === 'join_request_rejected') {
+      // Create unique notification ID for deduplication
+      const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
+      
+      // Only process if we haven't seen this notification before
+      if (!processedMessageIds.includes(notificationId)) {
+        console.log('[DEBUG] Processing new join request rejected notification ID:', notificationId);
+        
+        // Add to processed messages (keep only last 1000 to prevent memory issues)
+        setProcessedMessageIds(prev => [...prev, notificationId].slice(-1000));
+        
+        // Show toast notification when your join request is rejected
+        toast.error(`${lastMessage.data.message}`)
+        
+        // Add to notifications list and increment unread count
+        const newNotification = {
+          id: notificationId,
+          type: 'join_request_rejected',
+          title: 'Join Request Rejected',
+          content: lastMessage.data.message,
+          related_id: lastMessage.data.group_id,
+          is_read: false,
+          created_at: new Date().toISOString()
+        };
+        
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      } else {
+        console.log('[DEBUG] Skipping duplicate join request rejected notification ID:', notificationId);
+      }
     }
     
     // Legacy support for other message types
@@ -645,16 +794,46 @@ if (!user) {
                             // Navigate based on notification type
                             switch (notification.type) {
                               case 'group_event':
-                                // Navigate to group events section
+                                // Navigate to group events section under dashboard URL
                                 if (notification.related_id) {
-                                  router.push(`/groups/${notification.related_id}?tab=events`);
+                                  setSelectedPage('groups');
+                                  setSelectedGroupId(notification.related_id);
+                                  // Set active tab to events after navigation
+                                  setTimeout(() => {
+                                    const eventsTab = document.querySelector('[data-tab="events"]') as HTMLElement;
+                                    if (eventsTab) eventsTab.click();
+                                  }, 100);
                                 }
                                 break;
                                 
+                              case 'group_invite':
                               case 'group_invitation':
-                              case 'group_join_request':
-                                // Navigate to groups page to see invitations
+                                // Navigate to groups page invitations tab
                                 setSelectedPage('groups');
+                                // Set active tab to invitations after navigation
+                                setTimeout(() => {
+                                  const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
+                                  if (invitationsTab) invitationsTab.click();
+                                }, 100);
+                                break;
+                                
+                              case 'join_request':
+                              case 'group_join_request':
+                                // Navigate to groups page invitations tab
+                                setSelectedPage('groups');
+                                // Set active tab to invitations after navigation
+                                setTimeout(() => {
+                                  const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
+                                  if (invitationsTab) invitationsTab.click();
+                                }, 100);
+                                break;
+                                
+                              case 'join_request_accepted':
+                                // Navigate to the group that accepted the user
+                                if (notification.related_id) {
+                                  setSelectedPage('groups');
+                                  setSelectedGroupId(notification.related_id);
+                                }
                                 break;
                                 
                               case 'follow_request':

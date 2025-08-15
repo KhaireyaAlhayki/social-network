@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "@/lib/types";
 import { ArrowLeft, Users, Paperclip, X } from "lucide-react";
+import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
 
 type GroupMessage = {
   id: string;
@@ -32,6 +33,16 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
+  
+  // Mark this group chat as active to suppress global toasts
+  useEffect(() => {
+    if (groupId) {
+      setActiveChat({ type: 'group', groupId });
+    }
+    return () => {
+      clearActiveChat();
+    };
+  }, [groupId]);
   
   // Handle incoming WebSocket messages
   useEffect(() => {

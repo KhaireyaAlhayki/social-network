@@ -21,6 +21,8 @@ export default function CreateGroupPage() {
     name: '',
     description: ''
   })
+  const [avatar, setAvatar] = useState<File | null>(null)
+  const [avatarPreview, setAvatarPreview] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
   const [users, setUsers] = useState<User[]>([])
   const [currentUser, setCurrentUser] = useState<User | null>(null)
@@ -64,6 +66,31 @@ export default function CreateGroupPage() {
     setSelectedMembers(selectedMembers.filter(m => m.id !== userId))
   }
 
+  const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (file) {
+      if (file.size > 10 * 1024 * 1024) { // 10MB limit
+        toast.error('Avatar file size must be less than 10MB')
+        return
+      }
+      if (!file.type.startsWith('image/')) {
+        toast.error('Avatar must be an image file')
+        return
+      }
+      setAvatar(file)
+      const reader = new FileReader()
+      reader.onload = (e) => {
+        setAvatarPreview(e.target?.result as string)
+      }
+      reader.readAsDataURL(file)
+    }
+  }
+
+  const removeAvatar = () => {
+    setAvatar(null)
+    setAvatarPreview(null)
+  }
+
   const filteredUsers = users.filter(user => 
     !selectedMembers.find(m => m.id === user.id) &&
     currentUser && user.id !== currentUser.id &&
@@ -88,8 +115,20 @@ export default function CreateGroupPage() {
     try {
       setLoading(true)
       
-      // Create the group first
-      const response = await api.post('/api/groups', formData)
+      // Create the group with avatar support
+      const formDataToSend = new FormData()
+      formDataToSend.append('name', formData.name)
+      formDataToSend.append('description', formData.description)
+      if (avatar) {
+        formDataToSend.append('avatar', avatar)
+      }
+      
+      const response = await axios.post('http://localhost:8080/api/groups', formDataToSend, {
+        withCredentials: true,
+        headers: {
+          'Content-Type': 'multipart/form-data'
+        }
+      })
       
       const groupId = response.data.id
       
@@ -112,7 +151,8 @@ export default function CreateGroupPage() {
         toast.success('Group created successfully!')
       }
       
-      router.push(`/groups/${groupId}`)
+      // Navigate to group detail page in dashboard context
+      window.location.href = `/dashboard?view=group&id=${groupId}`
     } catch (error: any) {
       console.error('Error creating group:', error)
       const errorMessage = error.response?.data?.error || 'Failed to create group'
@@ -135,7 +175,7 @@ export default function CreateGroupPage() {
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">
           <Link
-            href="/groups"
+            href="/dashboard"
             className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
           >
             <ArrowLeft className="w-5 h-5" />
@@ -189,6 +229,48 @@ export default function CreateGroupPage() {
               <p className="text-sm text-gray-500 mt-1">
                 Help people understand what your group is about and what they can expect
               </p>
+            </div>
+
+            {/* Group Avatar */}
+            <div>
+              <label className="block text-sm font-medium text-gray-700 mb-2">
+                Group Avatar (Optional)
+              </label>
+              <div className="flex items-start gap-4">
+                <div className="flex-shrink-0">
+                  {avatarPreview ? (
+                    <div className="relative">
+                      <img
+                        src={avatarPreview}
+                        alt="Group avatar preview"
+                        className="w-20 h-20 rounded-lg object-cover border-2 border-gray-200"
+                      />
+                      <button
+                        type="button"
+                        onClick={removeAvatar}
+                        className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="w-20 h-20 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center">
+                      <Users className="w-8 h-8 text-gray-400" />
+                    </div>
+                  )}
+                </div>
+                <div className="flex-1">
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleAvatarChange}
+                    className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
+                  />
+                  <p className="text-sm text-gray-500 mt-1">
+                    Upload an image to represent your group. Max size: 10MB
+                  </p>
+                </div>
+              </div>
             </div>
 
             {/* Member Selection */}
@@ -279,8 +361,16 @@ export default function CreateGroupPage() {
                 <h3 className="text-lg font-medium text-gray-900 mb-4">Preview</h3>
                 <div className="bg-gray-50 rounded-lg p-4 border border-gray-200">
                   <div className="flex items-start gap-3">
-                    <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center">
-                      <Users className="w-6 h-6 text-blue-600" />
+                    <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center overflow-hidden">
+                      {avatarPreview ? (
+                        <img
+                          src={avatarPreview}
+                          alt="Group avatar"
+                          className="w-12 h-12 rounded-lg object-cover"
+                        />
+                      ) : (
+                        <Users className="w-6 h-6 text-blue-600" />
+                      )}
                     </div>
                     <div className="flex-1">
                       <h4 className="font-semibold text-gray-900">
