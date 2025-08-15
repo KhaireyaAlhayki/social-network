@@ -283,6 +283,23 @@ func (h *Hub) Run() {
 				}
 				h.mu.RUnlock()
 
+			case "eligible_users_update":
+				// Broadcast to both users involved in the follow relationship
+				h.mu.RLock()
+				for client := range h.clients {
+					// Check if this client is one of the users who should receive the update
+					if client.UserID == msg.SenderID || client.UserID == msg.RecipientID {
+						select {
+						case client.Send <- messageBytes:
+							log.Printf("Sent eligible_users_update to user %s", client.UserID)
+						default:
+							close(client.Send)
+							delete(h.clients, client)
+						}
+					}
+				}
+				h.mu.RUnlock()
+
 			default:
 				log.Printf("Unknown message type: %s", msg.Type)
 			}
