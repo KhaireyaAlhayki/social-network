@@ -13,6 +13,7 @@ type Group struct {
 	Name               string    `json:"name"`
 	Description        string    `json:"description"`
 	CreatorID          string    `json:"creator_id"`
+	AvatarPath         *string   `json:"avatar_path,omitempty"`
 	CreatedAt          time.Time `json:"created_at"`
 	Creator            *User     `json:"creator,omitempty"`
 	Members            []*Member `json:"members,omitempty"`
@@ -77,11 +78,11 @@ func (r *Repository) Create(group *Group) error {
 	group.CreatedAt = time.Now()
 
 	query := `
-		INSERT INTO groups (id, name, description, creator_id, created_at)
-		VALUES (?, ?, ?, ?, ?)
+		INSERT INTO groups (id, name, description, creator_id, avatar_path, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)
 	`
 
-	_, err := r.db.Exec(query, group.ID, group.Name, group.Description, group.CreatorID, group.CreatedAt)
+	_, err := r.db.Exec(query, group.ID, group.Name, group.Description, group.CreatorID, group.AvatarPath, group.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -102,7 +103,7 @@ func (r *Repository) Create(group *Group) error {
 func (r *Repository) GetByID(id string) (*Group, error) {
 	group := &Group{}
 	query := `
-		SELECT g.id, g.name, g.description, g.creator_id, g.created_at,
+		SELECT g.id, g.name, g.description, g.creator_id, g.avatar_path, g.created_at,
 		       u.id, u.first_name, u.last_name, u.avatar_path
 		FROM groups g
 		JOIN users u ON g.creator_id = u.id
@@ -111,7 +112,7 @@ func (r *Repository) GetByID(id string) (*Group, error) {
 
 	user := &User{}
 	err := r.db.QueryRow(query, id).Scan(
-		&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+		&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.AvatarPath, &group.CreatedAt,
 		&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
 	)
 
@@ -133,7 +134,7 @@ func (r *Repository) GetByID(id string) (*Group, error) {
 
 func (r *Repository) GetAll() ([]*Group, error) {
 	query := `
-		SELECT g.id, g.name, g.description, g.creator_id, g.created_at,
+		SELECT g.id, g.name, g.description, g.creator_id, g.avatar_path, g.created_at,
 		       u.id, u.first_name, u.last_name, u.avatar_path,
 		       COALESCE(member_counts.count, 0) as member_count
 		FROM groups g
@@ -159,7 +160,7 @@ func (r *Repository) GetAll() ([]*Group, error) {
 		user := &User{}
 
 		err := rows.Scan(
-			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.AvatarPath, &group.CreatedAt,
 			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
 			&group.MemberCount,
 		)
@@ -249,7 +250,7 @@ func (r *Repository) GetGroupMessages(groupID string) ([]*GroupMessage, error) {
 
 func (r *Repository) GetByUserID(userID string) ([]*Group, error) {
 	query := `
-		SELECT g.id, g.name, g.description, g.creator_id, g.created_at,
+		SELECT g.id, g.name, g.description, g.creator_id, g.avatar_path, g.created_at,
 		       u.id, u.first_name, u.last_name, u.avatar_path,
 		       COALESCE(member_counts.count, 0) as member_count
 		FROM groups g
@@ -277,7 +278,7 @@ func (r *Repository) GetByUserID(userID string) ([]*Group, error) {
 		user := &User{}
 
 		err := rows.Scan(
-			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.AvatarPath, &group.CreatedAt,
 			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
 			&group.MemberCount,
 		)
@@ -294,6 +295,19 @@ func (r *Repository) GetByUserID(userID string) ([]*Group, error) {
 
 // Member methods
 func (r *Repository) AddMember(member *Member) error {
+	// Check if user is already a member
+	var existingID string
+	checkQuery := `SELECT id FROM group_members WHERE group_id = ? AND user_id = ?`
+	err := r.db.QueryRow(checkQuery, member.GroupID, member.UserID).Scan(&existingID)
+	
+	if err == nil {
+		// User is already a member, update their status instead
+		updateQuery := `UPDATE group_members SET status = ?, created_at = ? WHERE group_id = ? AND user_id = ?`
+		_, err = r.db.Exec(updateQuery, member.Status, member.CreatedAt, member.GroupID, member.UserID)
+		return err
+	}
+	
+	// User is not a member, add them
 	member.ID = uuid.New().String()
 
 	query := `
@@ -301,7 +315,7 @@ func (r *Repository) AddMember(member *Member) error {
 		VALUES (?, ?, ?, ?, ?)
 	`
 
-	_, err := r.db.Exec(query, member.ID, member.GroupID, member.UserID, member.Status, member.CreatedAt)
+	_, err = r.db.Exec(query, member.ID, member.GroupID, member.UserID, member.Status, member.CreatedAt)
 	return err
 }
 
@@ -747,7 +761,7 @@ func (e *GroupError) Error() string {
 // GetVisibleGroups returns groups visible to the current user based on following relationships and profile privacy
 func (r *Repository) GetVisibleGroups(currentUserID string) ([]*Group, error) {
 	query := `
-		SELECT DISTINCT g.id, g.name, g.description, g.creator_id, g.created_at,
+		SELECT DISTINCT g.id, g.name, g.description, g.creator_id, g.avatar_path, g.created_at,
 		       u.id, u.first_name, u.last_name, u.avatar_path,
 		       CASE WHEN gm.user_id IS NOT NULL THEN 1 ELSE 0 END as is_member,
 		       CASE WHEN gi.id IS NOT NULL AND gi.status = 'pending' THEN 1 ELSE 0 END as has_pending_request,
@@ -800,7 +814,7 @@ func (r *Repository) GetVisibleGroups(currentUserID string) ([]*Group, error) {
 		var isMember, hasPendingRequest int
 
 		err := rows.Scan(
-			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.CreatedAt,
+			&group.ID, &group.Name, &group.Description, &group.CreatorID, &group.AvatarPath, &group.CreatedAt,
 			&user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
 			&isMember, &hasPendingRequest, &group.MemberCount,
 		)
@@ -885,6 +899,13 @@ func (r *Repository) CreateJoinRequest(userID, groupID string) (*GroupInvitation
 	}
 
 	return invitation, nil
+}
+
+// UpdateGroupAvatar updates the avatar path for a group
+func (r *Repository) UpdateGroupAvatar(groupID, avatarPath string) error {
+	query := `UPDATE groups SET avatar_path = ? WHERE id = ?`
+	_, err := r.db.Exec(query, avatarPath, groupID)
+	return err
 }
 
 // GetInvitationByUserAndGroup checks if there's an existing invitation between user and group

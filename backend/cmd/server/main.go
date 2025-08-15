@@ -89,6 +89,7 @@ func main() {
 
 	// User routes
 	api.HandleFunc("/users", server.handleGetUsers).Methods("GET")
+	api.HandleFunc("/users/search", authService.RequireAuth(server.handleSearchUsers)).Methods("GET")
 	api.HandleFunc("/users/{id}", server.handleGetUser).Methods("GET")
 	api.HandleFunc("/users/{id}", authService.RequireAuth(server.handleUpdateUser)).Methods("PUT")
 	api.HandleFunc("/users/{id}/follow", authService.RequireAuth(server.handleFollowUser)).Methods("POST")
@@ -122,7 +123,8 @@ func main() {
 	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleJoinGroup)).Methods("POST", "OPTIONS")
 	api.HandleFunc("/groups/{id}/join", authService.RequireAuth(server.handleCancelJoinRequest)).Methods("DELETE", "OPTIONS")
 	api.HandleFunc("/groups/{id}/leave", authService.RequireAuth(server.handleLeaveGroup)).Methods("POST", "OPTIONS")
-	api.HandleFunc("/groups/{id}/invite", authService.RequireAuth(server.handleInviteToGroup)).Methods("POST")
+	api.HandleFunc("/groups/{id}/invite", authService.RequireAuth(server.handleInviteToGroup)).Methods("POST", "OPTIONS")
+	api.HandleFunc("/groups/{id}/avatar", authService.RequireAuth(server.handleUpdateGroupAvatar)).Methods("PUT", "OPTIONS")
 	api.HandleFunc("/groups/{id}/members", authService.RequireAuth(server.handleGetGroupMembers)).Methods("GET")
 	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleGetGroupPosts)).Methods("GET")
 	api.HandleFunc("/groups/{id}/posts", authService.RequireAuth(server.handleCreateGroupPost)).Methods("POST")
@@ -330,6 +332,28 @@ func (s *Server) handleGetUsers(w http.ResponseWriter, r *http.Request) {
 	users, err := s.userRepo.GetAll()
 	if err != nil {
 		auth.WriteError(w, http.StatusInternalServerError, "Failed to get users")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, users)
+}
+
+func (s *Server) handleSearchUsers(w http.ResponseWriter, r *http.Request) {
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	query := r.URL.Query().Get("q")
+	if query == "" {
+		auth.WriteJSON(w, http.StatusOK, []interface{}{})
+		return
+	}
+
+	users, err := s.userRepo.SearchUsers(query, currentUser.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to search users")
 		return
 	}
 
@@ -1004,8 +1028,13 @@ func (s *Server) handleGetMyGroups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Delegate to groups package handler (following good practices)
-	s.groupRepo.HandleGetUserMemberGroups(w, currentUser.ID)
+	groups, err := s.groupRepo.GetByUserID(currentUser.ID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get groups")
+		return
+	}
+
+	auth.WriteJSON(w, http.StatusOK, groups)
 }
 
 func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
@@ -1015,25 +1044,82 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var req struct {
-		Name        string `json:"name"`
-		Description string `json:"description"`
+	// Parse multipart form for avatar upload support
+	err := r.ParseMultipartForm(10 << 20) // 10 MB limit
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Failed to parse form")
+		return
 	}
 
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		auth.WriteError(w, http.StatusBadRequest, "Invalid request body")
+	name := r.FormValue("name")
+	description := r.FormValue("description")
+	
+	if name == "" {
+		auth.WriteError(w, http.StatusBadRequest, "Group name is required")
 		return
 	}
 
 	group := &groups.Group{
-		Name:        req.Name,
-		Description: req.Description,
+		Name:        name,
+		Description: description,
 		CreatorID:   currentUser.ID,
 	}
 
-	if err := s.groupRepo.Create(group); err != nil {
-		auth.WriteError(w, http.StatusInternalServerError, "Failed to create group")
-		return
+	// Handle avatar upload if provided
+	file, header, err := r.FormFile("avatar")
+	if err == nil {
+		defer file.Close()
+
+		// Validate file type
+		if !strings.HasPrefix(header.Header.Get("Content-Type"), "image/") {
+			auth.WriteError(w, http.StatusBadRequest, "Avatar must be an image file")
+			return
+		}
+
+		// Create group first to get ID
+		if err := s.groupRepo.Create(group); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to create group")
+			return
+		}
+
+		// Generate unique filename
+		ext := filepath.Ext(header.Filename)
+		filename := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
+
+		// Ensure upload directory exists
+		uploadDir := filepath.Join(".", "static", "uploads", "groups", group.ID)
+		if err := os.MkdirAll(uploadDir, 0755); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to prepare upload directory")
+			return
+		}
+
+		// Save file
+		filePath := filepath.Join(uploadDir, filename)
+		dst, err := os.Create(filePath)
+		if err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to create avatar file")
+			return
+		}
+		defer dst.Close()
+
+		if _, err := io.Copy(dst, file); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to save avatar")
+			return
+		}
+
+		// Update group with avatar path
+		avatarPath := filepath.ToSlash(filepath.Join("/static", "uploads", "groups", group.ID, filename))
+		if err := s.groupRepo.UpdateGroupAvatar(group.ID, avatarPath); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to update group avatar")
+			return
+		}
+		group.AvatarPath = &avatarPath
+	} else {
+		// No avatar provided, create group normally
+		if err := s.groupRepo.Create(group); err != nil {
+			auth.WriteError(w, http.StatusInternalServerError, "Failed to create group")
+			return
+		}
 	}
 
 	auth.WriteJSON(w, http.StatusCreated, group)
@@ -1077,6 +1163,7 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 			"name":               group.Name,
 			"description":        group.Description,
 			"creator_id":         group.CreatorID,
+			"avatar_path":        group.AvatarPath,
 			"created_at":         group.CreatedAt,
 			"creator":            group.Creator,
 			"members":            group.Members,
@@ -1130,7 +1217,7 @@ func (s *Server) handleJoinGroup(w http.ResponseWriter, r *http.Request) {
 
 	// Send real-time notification via WebSocket
 	notification := map[string]interface{}{
-		"type": "group_join_request",
+		"type": "join_request",
 		"data": map[string]interface{}{
 			"invitation_id": invitation.ID,
 			"group_id":      groupID,
@@ -1381,41 +1468,46 @@ func (s *Server) handleGetUserSentInvitations(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) {
-	log.Printf("handleAcceptInvitation: Starting invitation acceptance")
+	log.Printf("handleAcceptInvitation called")
 	
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
-		log.Printf("handleAcceptInvitation: No user in context")
+		log.Printf("No authenticated user found")
 		auth.WriteError(w, http.StatusUnauthorized, "Unauthorized")
 		return
 	}
+	log.Printf("Authenticated user: %s", currentUser.ID)
 
 	vars := mux.Vars(r)
 	invitationID := vars["id"]
-	log.Printf("handleAcceptInvitation: Processing invitation ID: %s for user ID: %s", invitationID, currentUser.ID)
+	log.Printf("Processing invitation ID: %s", invitationID)
 
 	// Get invitation details to determine if it's a join request or regular invitation
 	invitation, err := s.groupRepo.GetInvitationByID(invitationID)
 	if err != nil {
-		log.Printf("handleAcceptInvitation: Error getting invitation by ID: %v", err)
 		auth.WriteError(w, http.StatusNotFound, "Invitation not found")
 		return
 	}
-	
-	log.Printf("handleAcceptInvitation: Found invitation - InviterID: %s, InviteeID: %s, GroupID: %s, Status: %s", 
-		invitation.InviterID, invitation.InviteeID, invitation.GroupID, invitation.Status)
+
+	// Get group info to determine if current user is the group creator
+	group, err := s.groupRepo.GetByID(invitation.GroupID)
+	if err != nil {
+		log.Printf("Error getting group: %v", err)
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get group information")
+		return
+	}
 
 	// For join requests: inviter wants to join, invitee (current user) is the group creator
 	// For regular invitations: inviter invites, invitee (current user) accepts
-	if invitation.InviteeID == currentUser.ID {
-		log.Printf("handleAcceptInvitation: Current user is invitee, calling AcceptInvitationAsCreator")
-		// This is either a regular invitation or the current user is the group creator accepting a join request
+	if invitation.InviteeID == currentUser.ID && group.CreatorID == currentUser.ID {
+		// This is a join request - current user is group creator accepting someone's request to join
+		log.Printf("Calling AcceptInvitationAsCreator for join request")
 		if err := s.groupRepo.AcceptInvitationAsCreator(invitationID, currentUser.ID); err != nil {
-			log.Printf("handleAcceptInvitation: Error in AcceptInvitationAsCreator: %v", err)
+			log.Printf("Error in AcceptInvitationAsCreator: %v", err)
 			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
 			return
 		}
-		log.Printf("handleAcceptInvitation: Successfully accepted invitation as creator")
+		log.Printf("AcceptInvitationAsCreator completed successfully")
 		
 		// Send notification to the user who requested to join
 		if invitation.InviterID != currentUser.ID {
@@ -1459,18 +1551,22 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			creatorNotificationBytes, _ := json.Marshal(creatorNotification)
 			s.wsHub.SendToUser(currentUser.ID, creatorNotificationBytes) // Send to group creator
 		}
-	} else {
-		log.Printf("handleAcceptInvitation: Current user is not invitee, calling regular AcceptInvitation")
-		// This is a regular invitation where current user is accepting
+	} else if invitation.InviteeID == currentUser.ID {
+		// This is a regular invitation where current user is accepting (not group creator)
+		log.Printf("Calling AcceptInvitation for regular invitation")
 		if err := s.groupRepo.AcceptInvitation(invitationID, currentUser.ID); err != nil {
-			log.Printf("handleAcceptInvitation: Error in AcceptInvitation: %v", err)
+			log.Printf("Error in AcceptInvitation: %v", err)
 			auth.WriteError(w, http.StatusInternalServerError, "Failed to accept invitation")
 			return
 		}
-		log.Printf("handleAcceptInvitation: Successfully accepted regular invitation")
+		log.Printf("AcceptInvitation completed successfully")
+	} else {
+		log.Printf("Invalid invitation: current user (%s) is not the invitee (%s)", currentUser.ID, invitation.InviteeID)
+		auth.WriteError(w, http.StatusForbidden, "You are not authorized to accept this invitation")
+		return
 	}
 
-	log.Printf("handleAcceptInvitation: Invitation acceptance completed successfully")
+	log.Printf("Invitation acceptance completed successfully")
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation accepted successfully"})
 }
 
@@ -1568,6 +1664,106 @@ func (s *Server) handleGetGroupPosts(w http.ResponseWriter, r *http.Request) {
 	auth.WriteJSON(w, http.StatusOK, posts)
 }
 
+func (s *Server) handleUpdateGroupAvatar(w http.ResponseWriter, r *http.Request) {
+	vars := mux.Vars(r)
+	groupID := vars["id"]
+
+	currentUser := auth.GetUserFromContext(r)
+	if currentUser == nil {
+		auth.WriteError(w, http.StatusUnauthorized, "Not authenticated")
+		return
+	}
+
+	// Check if user is the group creator
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusNotFound, "Group not found")
+		return
+	}
+
+	if group.CreatorID != currentUser.ID {
+		auth.WriteError(w, http.StatusForbidden, "Only group creator can update avatar")
+		return
+	}
+
+	// Parse multipart form
+	err = r.ParseMultipartForm(10 << 20) // 10 MB limit
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Failed to parse form")
+		return
+	}
+
+	// Handle avatar upload
+	file, header, err := r.FormFile("avatar")
+	if err != nil {
+		auth.WriteError(w, http.StatusBadRequest, "Avatar file is required")
+		return
+	}
+	defer file.Close()
+
+	// Validate file type
+	if !strings.HasPrefix(header.Header.Get("Content-Type"), "image/") {
+		auth.WriteError(w, http.StatusBadRequest, "Avatar must be an image file")
+		return
+	}
+
+	// Generate unique filename
+	ext := filepath.Ext(header.Filename)
+	filename := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
+
+	// Ensure upload directory exists
+	uploadDir := filepath.Join(".", "static", "uploads", "groups", groupID)
+	if err := os.MkdirAll(uploadDir, 0755); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to prepare upload directory")
+		return
+	}
+
+	// Save file
+	filePath := filepath.Join(uploadDir, filename)
+	dst, err := os.Create(filePath)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to create avatar file")
+		return
+	}
+	defer dst.Close()
+
+	if _, err := io.Copy(dst, file); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to save avatar")
+		return
+	}
+
+	// Update group with avatar path
+	avatarPath := filepath.ToSlash(filepath.Join("/static", "uploads", "groups", groupID, filename))
+	if err := s.groupRepo.UpdateGroupAvatar(groupID, avatarPath); err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to update group avatar")
+		return
+	}
+
+	// Return updated group with proper response format
+	updatedGroup, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		auth.WriteError(w, http.StatusInternalServerError, "Failed to get updated group")
+		return
+	}
+
+	// Format response similar to handleGetGroup for consistency
+	response := map[string]interface{}{
+		"id":           updatedGroup.ID,
+		"name":         updatedGroup.Name,
+		"description":  updatedGroup.Description,
+		"creator_id":   updatedGroup.CreatorID,
+		"avatar_path":  updatedGroup.AvatarPath,
+		"created_at":   updatedGroup.CreatedAt,
+		"creator":      updatedGroup.Creator,
+		"members":      updatedGroup.Members,
+		"member_count": len(updatedGroup.Members),
+		"is_member":    true, // User updating avatar is always a member (creator)
+		"is_creator":   true,
+	}
+
+	auth.WriteJSON(w, http.StatusOK, response)
+}
+
 func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
@@ -1608,6 +1804,7 @@ func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
 			ext := strings.ToLower(filepath.Ext(header.Filename))
 			if ext != ".jpg" && ext != ".jpeg" && ext != ".png" && ext != ".gif" && ext != ".webp" {
 				auth.WriteError(w, http.StatusBadRequest, "Unsupported image type")
+				return
 			}
 
 			// Ensure upload directory
@@ -1827,25 +2024,37 @@ func (s *Server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 		message.SenderAvatar = *currentUser.AvatarPath
 	}
 
+	// Get group info for WebSocket notification
+	group, err := s.groupRepo.GetByID(groupID)
+	if err != nil {
+		log.Printf("Failed to get group info for notification: %v", err)
+	}
+	
 	// Send WebSocket notification to group members - FIXED to include sender info
 	senderName := currentUser.FirstName + " " + currentUser.LastName
-	senderAvatar := ""
-	if currentUser.AvatarPath != nil {
-		senderAvatar = *currentUser.AvatarPath
+	groupName := "Group"
+	groupAvatar := ""
+	
+	if group != nil {
+		groupName = group.Name
+		if group.AvatarPath != nil && *group.AvatarPath != "" {
+			groupAvatar = *group.AvatarPath
+		}
 	}
 	
 	notification := map[string]interface{}{
 		"type":          "group_message",
 		"group_id":      groupID,
+		"group_name":    groupName,
+		"group_avatar":  groupAvatar,
 		"message_id":    message.ID,
 		"sender_id":     message.SenderID,
 		"sender_name":   senderName,
-		"sender_avatar": senderAvatar,
 		"content":       message.Content,
 		"image_path":    message.ImagePath,
 		"timestamp":     message.CreatedAt.Unix(),
 	}
-	log.Printf("[DEBUG] FIXED WebSocket - sender_name: '%s', sender_avatar: '%s'", senderName, senderAvatar)
+	log.Printf("[DEBUG] FIXED WebSocket - sender_name: '%s', group_name: '%s', group_avatar: '%s'", senderName, groupName, groupAvatar)
 	notificationBytes, _ := json.Marshal(notification)
 
 	// Use SendToGroup method for reliable group message broadcasting
@@ -1902,17 +2111,31 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 		senderAvatar = *currentUser.AvatarPath
 	}
 
+	// Get recipient info for notification
+	recipient, err := s.userRepo.GetByID(req.RecipientID)
+	if err != nil {
+		log.Printf("Failed to get recipient info: %v", err)
+	}
+	
+	recipientName := "Someone"
+	if recipient != nil {
+		recipientName = recipient.FirstName + " " + recipient.LastName
+	}
+
 	// Send WebSocket notification to recipient
+	// Use type "private_message" to align with frontend listeners
 	notification := map[string]interface{}{
-		"type":          "message",
+		"type":          "private_message",
 		"message_id":    message.ID,
 		"sender_id":     message.SenderID,
 		"sender_name":   senderName,
 		"sender_avatar": senderAvatar,
 		"recipient_id":  req.RecipientID,
+		"recipient_name": recipientName,
 		"content":       message.Content,
 		"timestamp":     message.CreatedAt.Unix(),
 	}
+	log.Printf("[DEBUG] Private message WebSocket - sender_name: '%s', sender_avatar: '%s'", senderName, senderAvatar)
 	notificationBytes, _ := json.Marshal(notification)
 
 	// Send to recipient

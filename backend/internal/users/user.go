@@ -163,3 +163,41 @@ func (r *Repository) GetUserIDByToken(token string) (string, error) {
 	err := r.db.QueryRow("SELECT user_id FROM sessions WHERE token = ?", token).Scan(&userID)
 	return userID, err
 }
+
+func (r *Repository) SearchUsers(query string, currentUserID string) ([]*User, error) {
+	searchQuery := `
+		SELECT id, email, first_name, last_name, date_of_birth, avatar_path, nickname, about_me, is_public, created_at, updated_at
+		FROM users 
+		WHERE id != ? AND (
+			first_name LIKE ? OR 
+			last_name LIKE ? OR 
+			nickname LIKE ? OR 
+			email LIKE ?
+		)
+		ORDER BY first_name, last_name
+		LIMIT 20
+	`
+
+	searchTerm := "%" + query + "%"
+	rows, err := r.db.Query(searchQuery, currentUserID, searchTerm, searchTerm, searchTerm, searchTerm)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var users []*User
+	for rows.Next() {
+		user := &User{}
+		err := rows.Scan(
+			&user.ID, &user.Email, &user.FirstName, &user.LastName,
+			&user.DateOfBirth, &user.AvatarPath, &user.Nickname, &user.AboutMe, &user.IsPublic,
+			&user.CreatedAt, &user.UpdatedAt,
+		)
+		if err != nil {
+			return nil, err
+		}
+		users = append(users, user)
+	}
+
+	return users, nil
+}
