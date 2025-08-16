@@ -135,20 +135,19 @@ export default function FollowWSListener() {
     if (lastMessage.type === "follow_request") {
       console.log('[WS] Processing follow_request:', lastMessage);
       const name: string = lastMessage.sender_name || "Someone";
-      const ts: number | undefined = lastMessage.timestamp;
-      const dateObj = ts ? new Date(ts * 1000) : new Date();
-      const datePart = dateObj.toLocaleDateString(undefined, {
-        year: "numeric",
-        month: "numeric",
-        day: "numeric",
+      
+      // Dispatch a custom event to notify the dashboard about the new follow request
+      const event = new CustomEvent('newNotification', {
+        detail: { 
+          type: 'follow_request', 
+          sender_id: lastMessage.sender_id,
+          sender_name: lastMessage.sender_name,
+          sender_avatar: lastMessage.sender_avatar
+        }
       });
-      const timePart = dateObj.toLocaleTimeString(undefined, {
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: true,
-      });
-      const formatted = `${datePart} at ${timePart}`;
+      window.dispatchEvent(event);
 
+      // Show toast notification
       toast((t) => (
         <div className="flex items-center gap-3">
           {lastMessage.sender_avatar ? (
@@ -166,10 +165,63 @@ export default function FollowWSListener() {
           <div>
             <div className="font-medium text-gray-900">New Follow Request</div>
             <div className="text-sm text-gray-700">{name} wants to follow you</div>
-            <div className="text-xs text-gray-500 mt-0.5">{formatted}</div>
           </div>
         </div>
-      ), { duration: 5000, id: `follow-${lastMessage.sender_id}-${lastMessage.timestamp}` });
+      ), { duration: 4000, id: `follow-${lastMessage.sender_id}-${Date.now()}` });
+    }
+
+    if (lastMessage.type === "new_follower") {
+      console.log('[WS] Processing new_follower:', lastMessage);
+      const name: string = lastMessage.sender_name || "Someone";
+
+      // Dispatch a custom event to notify the dashboard about the new follower
+      const event = new CustomEvent('newNotification', {
+        detail: {
+          type: 'new_follower',
+          sender_id: lastMessage.sender_id,
+          sender_name: lastMessage.sender_name,
+          sender_avatar: lastMessage.sender_avatar
+        }
+      });
+      window.dispatchEvent(event);
+
+      // Show toast notification
+      toast((t) => (
+        <div className="flex items-center gap-3">
+          {lastMessage.sender_avatar ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={lastMessage.sender_avatar.startsWith("/static/") ? `http://localhost:8080${lastMessage.sender_avatar}` : lastMessage.sender_avatar}
+              alt={name}
+              className="h-8 w-8 rounded-full object-cover"
+            />
+          ) : (
+            <div className="h-8 w-8 rounded-full bg-blue-600 text-white flex items-center justify-center text-sm font-semibold">
+              {String(name).charAt(0)}
+            </div>
+          )}
+          <div>
+            <div className="font-medium text-gray-900">New Follower</div>
+            <div className="text-sm text-gray-700">{name} followed you</div>
+          </div>
+        </div>
+      ), { duration: 4000, id: `new-follower-${lastMessage.sender_id}-${Date.now()}` });
+    }
+
+    // Handle notification removal (e.g., unfollow or cancel follow request)
+    if (lastMessage.type === "notification_remove") {
+      const data: any = (lastMessage as any).data || {};
+      const nType: string = (lastMessage as any).notification_type || data.notification_type;
+      const senderId: string = (lastMessage as any).sender_id || data.sender_id || lastMessage.sender_id;
+      if (nType && senderId) {
+        const ev = new CustomEvent('removeNotification', {
+          detail: {
+            type: nType,
+            sender_id: senderId
+          }
+        });
+        window.dispatchEvent(ev);
+      }
     }
   }, [lastMessage]);
 

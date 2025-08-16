@@ -10,7 +10,7 @@ import (
 type Notification struct {
 	ID        string    `json:"id"`
 	UserID    string    `json:"user_id"`
-	Type      string    `json:"type"` // follow_request, group_invitation, group_join_request, group_event, message
+	Type      string    `json:"type"` // follow_request, new_follower, group_invitation, group_join_request, group_event, message
 	Title     string    `json:"title"`
 	Content   string    `json:"content"`
 	RelatedID *string   `json:"related_id,omitempty"`
@@ -165,6 +165,19 @@ func (r *Repository) CreateFollowRequestNotification(targetUserID, followerID, f
 		Type:      "follow_request",
 		Title:     "New Follow Request",
 		Content:   followerName + " wants to follow you",
+		RelatedID: &followerID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateNewFollowerNotification(targetUserID, followerID, followerName string) error {
+	notification := &Notification{
+		UserID:    targetUserID,
+		Type:      "new_follower",
+		Title:     "New Follower",
+		Content:   followerName + " followed you",
 		RelatedID: &followerID,
 		IsRead:    false,
 	}

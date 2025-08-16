@@ -89,7 +89,24 @@ func (db *DB) RunMigrations() error {
 	}
 
 	if err := m.Up(); err != nil && err != migrate.ErrNoChange {
-		return fmt.Errorf("failed to run migrations: %w", err)
+		// Attempt automatic recovery from dirty state
+		if v, dirty, verr := m.Version(); verr == nil && dirty {
+			log.Printf("Dirty database version %d detected. Attempting auto-recovery...", v)
+			// Force to previous version to re-run the failed migration
+			forceVersion := int(v) - 1
+			if forceVersion < 0 {
+				forceVersion = 0
+			}
+			if ferr := m.Force(forceVersion); ferr != nil {
+				return fmt.Errorf("failed to recover dirty migration (force to %d): %w", forceVersion, ferr)
+			}
+			// Retry
+			if uerr := m.Up(); uerr != nil && uerr != migrate.ErrNoChange {
+				return fmt.Errorf("failed to run migrations after recovery: %w", uerr)
+			}
+		} else {
+			return fmt.Errorf("failed to run migrations: %w", err)
+		}
 	}
 
 	log.Println("Database migrations completed successfully")

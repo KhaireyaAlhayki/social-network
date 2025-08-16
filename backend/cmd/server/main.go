@@ -480,30 +480,46 @@ func (s *Server) handleFollowUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create notification
+	// Create notification and real-time event depending on target user's privacy
 	targetUser, _ := s.userRepo.GetByID(targetUserID)
-	if targetUser != nil {
-		followerName := currentUser.FirstName + " " + currentUser.LastName
-		s.notifRepo.CreateFollowRequestNotification(targetUserID, currentUser.ID, followerName)
-	}
-
-	// Real-time: notify target user via WebSocket about the follow request
 	followerName := currentUser.FirstName + " " + currentUser.LastName
-	log.Printf("[WS] Sending follow_request to user %s from %s", targetUserID, currentUser.ID)
-	wsMsg := websocket.Message{
-		Type:        "follow_request",
-		SenderID:    currentUser.ID,
-		RecipientID: targetUserID,
-		Timestamp:   time.Now().Unix(),
-		SenderName:  followerName,
+	if targetUser != nil && targetUser.IsPublic {
+		// Public account: auto-accepted follow -> New Follower
+		_ = s.notifRepo.CreateNewFollowerNotification(targetUserID, currentUser.ID, followerName)
+
+		log.Printf("[WS] Sending new_follower to user %s from %s", targetUserID, currentUser.ID)
+		wsMsg := websocket.Message{
+			Type:        "new_follower",
+			SenderID:    currentUser.ID,
+			RecipientID: targetUserID,
+			Timestamp:   time.Now().Unix(),
+			SenderName:  followerName,
+		}
+		if currentUser.AvatarPath != nil {
+			wsMsg.SenderAvatar = *currentUser.AvatarPath
+		}
+		wsBytes, _ := json.Marshal(wsMsg)
+		s.wsHub.SendToUser(targetUserID, wsBytes)
+	} else {
+		// Private account: send follow request
+		if targetUser != nil {
+			_ = s.notifRepo.CreateFollowRequestNotification(targetUserID, currentUser.ID, followerName)
+		}
+
+		log.Printf("[WS] Sending follow_request to user %s from %s", targetUserID, currentUser.ID)
+		wsMsg := websocket.Message{
+			Type:        "follow_request",
+			SenderID:    currentUser.ID,
+			RecipientID: targetUserID,
+			Timestamp:   time.Now().Unix(),
+			SenderName:  followerName,
+		}
+		if currentUser.AvatarPath != nil {
+			wsMsg.SenderAvatar = *currentUser.AvatarPath
+		}
+		wsBytes, _ := json.Marshal(wsMsg)
+		s.wsHub.SendToUser(targetUserID, wsBytes)
 	}
-	if currentUser.AvatarPath != nil {
-		wsMsg.SenderAvatar = *currentUser.AvatarPath
-	}
-	log.Printf("[WS] Follow request message: %+v", wsMsg)
-	wsBytes, _ := json.Marshal(wsMsg)
-	log.Printf("[WS] Sending message to user %s", targetUserID)
-	s.wsHub.SendToUser(targetUserID, wsBytes)
 
 	// Broadcast eligible users update to both users
 	msg := websocket.Message{
@@ -532,6 +548,30 @@ func (s *Server) handleUnfollowUser(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		auth.WriteError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	// Remove any existing notifications related to this relationship
+	if s.notifRepo != nil {
+		// Best-effort deletes; ignore errors
+		_ = s.notifRepo.DeleteByRelatedID(targetUserID, currentUser.ID, "follow_request")
+		_ = s.notifRepo.DeleteByRelatedID(targetUserID, currentUser.ID, "new_follower")
+	}
+
+	// Notify target user in real time to remove the notifications from UI
+	// We send for both possible types to be safe
+	for _, nType := range []string{"follow_request", "new_follower"} {
+		wsMsg := websocket.Message{
+			Type:        "notification_remove",
+			SenderID:    currentUser.ID,
+			RecipientID: targetUserID,
+			Timestamp:   time.Now().Unix(),
+			Data: map[string]string{
+				"notification_type": nType,
+				"sender_id":         currentUser.ID,
+			},
+		}
+		wsBytes, _ := json.Marshal(wsMsg)
+		s.wsHub.SendToUser(targetUserID, wsBytes)
 	}
 
 	// Broadcast eligible users update to both users

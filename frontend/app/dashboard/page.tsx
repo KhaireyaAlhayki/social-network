@@ -10,6 +10,7 @@ import Chat from '../chat/chat';
 import GroupChat from '../chat/groupChat';
 //import EmojiPicker from 'emoji-picker-react';
 import { ProfilePage } from '../profile/page';
+import UserProfilePage from './UserProfilePage';
 import PeoplePage from './PeoplePage';
 import GroupsPage from '../groups/page';
 import GroupDetailPage from '../groups/[id]/page';
@@ -47,6 +48,7 @@ function DashboardContent() {
     showUserList: true,
     chatType: 'private'
   });
+  const [selectedUserProfileId, setSelectedUserProfileId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [showNotifications, setShowNotifications] = useState(false);
   const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
@@ -63,7 +65,7 @@ function DashboardContent() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const router = useRouter();
-  const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups'>('home');
+  const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups' | 'user_profile'>('home');
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
@@ -92,10 +94,91 @@ function DashboardContent() {
     }
   }, [user]);
 
+  // Handle new notification events from WebSocket
   useEffect(() => {
+    const handleNewNotification = (event: CustomEvent) => {
+      if (event.detail && event.detail.type === 'follow_request') {
+        console.log('[Dashboard] Received new follow request notification', event.detail);
+        
+        // Create a new notification object with the sender's actual name
+        const senderName = event.detail.sender_name || 'Someone';
+        const newNotification = {
+          id: `follow-${event.detail.sender_id}-${Date.now()}`,
+          type: 'follow_request',
+          title: 'New Follow Request',
+          content: `${senderName} wants to follow you`,
+          related_id: event.detail.sender_id,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          sender_avatar: event.detail.sender_avatar,
+          sender_name: senderName
+        };
+        
+        // Add the new notification to the list
+        setNotifications(prev => [newNotification, ...prev]);
+        
+        // Increment the unread notification count
+        setUnreadNotificationCount(prev => prev + 1);
+        
+        // No toast notification here - it's handled in FollowWSListener
+      }
+      if (event.detail && event.detail.type === 'new_follower') {
+        console.log('[Dashboard] Received new follower notification', event.detail);
+
+        const senderName = event.detail.sender_name || 'Someone';
+        const newNotification = {
+          id: `new-follower-${event.detail.sender_id}-${Date.now()}`,
+          type: 'new_follower',
+          title: 'New Follower',
+          content: `${senderName} followed you`,
+          related_id: event.detail.sender_id,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          sender_avatar: event.detail.sender_avatar,
+          sender_name: senderName
+        };
+
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      }
+    };
+
+    // Add event listener for custom newNotification event
+    const eventListener = (e: Event) => handleNewNotification(e as CustomEvent);
+    window.addEventListener('newNotification', eventListener as EventListener);
+
+    // Initial data fetch
     checkAuth();
     fetchPosts();
     fetchNotifications();
+
+    // Cleanup event listener on component unmount
+    return () => {
+      window.removeEventListener('newNotification', eventListener as EventListener);
+    };
+  }, []);
+
+  // Handle notification removal events from WebSocket (e.g., unfollow or cancel request)
+  useEffect(() => {
+    const handleRemoveNotification = (event: CustomEvent) => {
+      const { type, sender_id } = event.detail || {};
+      if (!type || !sender_id) return;
+
+      setNotifications(prev => {
+        // Count how many matching notifications are currently unread to adjust count
+        const removedUnread = prev.filter(n => n.type === type && (n.related_id === sender_id || n.sender_id === sender_id) && !n.is_read).length;
+        if (removedUnread > 0) {
+          setUnreadNotificationCount(cnt => Math.max(0, cnt - removedUnread));
+        }
+        return prev.filter(n => !(n.type === type && (n.related_id === sender_id || n.sender_id === sender_id)));
+      });
+    };
+    // @ts-ignore - CustomEvent typing
+    window.addEventListener('removeNotification', handleRemoveNotification as any);
+    return () => {
+      // @ts-ignore - CustomEvent typing
+      window.removeEventListener('removeNotification', handleRemoveNotification as any);
+    };
   }, []);
 
   // Handle URL parameters for group selection
@@ -841,6 +924,14 @@ if (!user) {
                                 setSelectedPage('profile');
                                 break;
                                 
+                              case 'new_follower':
+                                // Open the follower's profile inside the dashboard shell
+                                if (notification.related_id) {
+                                  setSelectedUserProfileId(notification.related_id);
+                                  setSelectedPage('user_profile');
+                                }
+                                break;
+                                
                               case 'follow_accepted':
                                 // Navigate to the user's profile who accepted the follow
                                 if (notification.related_id) {
@@ -1003,7 +1094,9 @@ if (!user) {
       {/* Main Content */}
       <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
         <div className="px-4 py-6 sm:px-0">
-          {selectedPage === 'profile' ? (
+          {selectedPage === 'user_profile' && selectedUserProfileId ? (
+            <UserProfilePage userId={selectedUserProfileId} onBack={() => { setSelectedUserProfileId(null); setSelectedPage('home'); }} />
+          ) : selectedPage === 'profile' ? (
             <ProfilePage />
           ) : selectedPage === 'people' ? (
             <PeoplePage />
