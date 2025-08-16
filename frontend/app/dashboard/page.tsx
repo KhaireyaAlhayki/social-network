@@ -1398,6 +1398,19 @@ if (!user) {
                   <Users className="h-5 w-5" />
                 </button>
               )}
+              {chatState.selectedGroupId && (
+                <button
+                  onClick={() => setChatState(prev => ({
+                    ...prev,
+                    selectedGroupId: undefined,
+                    showUserList: true
+                  }))}
+                  className="text-gray-500 hover:text-gray-700"
+                  aria-label="Back to group chats"
+                >
+                  <Users className="h-5 w-5" />
+                </button>
+              )}
               <button
                 onClick={() => setChatState(prev => ({
                   ...prev,

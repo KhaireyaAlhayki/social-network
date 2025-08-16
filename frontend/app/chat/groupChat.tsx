@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "@/lib/types";
-import { ArrowLeft, Users, Paperclip, X } from "lucide-react";
+import { Users, Paperclip, X } from "lucide-react";
 import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
 
 type GroupMessage = {
@@ -248,15 +248,9 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   };
 
   return (
-    <div className="flex flex-col h-full bg-white">
+    <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Header */}
-      <div className="flex items-center justify-between p-4 border-b bg-gray-50">
-        <button
-          onClick={onClose}
-          className="p-1 text-gray-600 hover:text-gray-900 transition-colors"
-        >
-          <ArrowLeft className="w-5 h-5" />
-        </button>
+      <div className="bg-gray-100 p-3 border-b flex items-center">
         <div className="flex items-center gap-2">
           <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center">
             <Users className="h-4 w-4 text-white" />
@@ -266,7 +260,6 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
             <span className="text-xs text-gray-500">Group Chat</span>
           </div>
         </div>
-        <div className="w-6"></div> {/* Spacer for centering */}
       </div>
 
       {/* Messages container */}
