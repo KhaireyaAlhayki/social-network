@@ -59,6 +59,11 @@ function DashboardContent() {
     groups: { [groupId: string]: number };
   }>({ private: {}, groups: {} });
   
+  // Track last message timestamps for group sorting
+  const [groupLastMessageTimes, setGroupLastMessageTimes] = useState<{
+    [groupId: string]: string;
+  }>({});
+  
   // Track processed message IDs to prevent duplicate counting
   const [processedMessageIds, setProcessedMessageIds] = useState<string[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null); 
@@ -228,6 +233,28 @@ function DashboardContent() {
     }
   }, [user]);
 
+  // Load group last message times from localStorage on mount
+  useEffect(() => {
+    if (user) {
+      const storageKey = `groupLastMessageTimes_${user.id}`;
+      const savedTimes = localStorage.getItem(storageKey);
+      console.log('[DEBUG] Loading group last message times for user:', user.id);
+      console.log('[DEBUG] Saved times from localStorage:', savedTimes);
+      
+      if (savedTimes) {
+        try {
+          const parsed = JSON.parse(savedTimes);
+          console.log('[DEBUG] Parsed group last message times:', parsed);
+          setGroupLastMessageTimes(parsed);
+        } catch (error) {
+          console.error('Error parsing saved group last message times:', error);
+        }
+      } else {
+        console.log('[DEBUG] No saved group last message times found, starting fresh');
+      }
+    }
+  }, [user]);
+
   // Save unread counts to localStorage whenever they change
   useEffect(() => {
     if (user) {
@@ -236,6 +263,15 @@ function DashboardContent() {
       localStorage.setItem(storageKey, JSON.stringify(unreadCounts));
     }
   }, [unreadCounts, user]);
+
+  // Save group last message times to localStorage whenever they change
+  useEffect(() => {
+    if (user) {
+      const storageKey = `groupLastMessageTimes_${user.id}`;
+      console.log('[DEBUG] Auto-saving group last message times to localStorage:', groupLastMessageTimes);
+      localStorage.setItem(storageKey, JSON.stringify(groupLastMessageTimes));
+    }
+  }, [groupLastMessageTimes, user]);
 
   useEffect(() => {
     if (privacy === 'private' && user) {
@@ -323,6 +359,12 @@ function DashboardContent() {
         
         // Check if the group chat window is currently open for this specific group
         const isGroupChatOpen = chatState.isOpen && chatState.chatType === 'group' && chatState.selectedGroupId === lastMessage.group_id;
+        
+        // Update last message timestamp for group sorting (always, regardless of chat window state)
+        setGroupLastMessageTimes(prev => ({
+          ...prev,
+          [lastMessage.group_id]: lastMessage.timestamp || new Date().toISOString()
+        }));
         
         if (!isGroupChatOpen) {
           // Only increment unread count if the group chat window is NOT open
@@ -808,7 +850,35 @@ function DashboardContent() {
       return aIdx - bIdx;
     });
   }, [eligibleUsers, recentConversations]);
-  
+
+  // Sort groups by last interaction, then by join date
+  const sortedUserGroups = useMemo(() => {
+    return [...userGroups].sort((a, b) => {
+      const aLastMessage = groupLastMessageTimes[a.id];
+      const bLastMessage = groupLastMessageTimes[b.id];
+      
+      // If both groups have messages, sort by last message time (most recent first)
+      if (aLastMessage && bLastMessage) {
+        return new Date(bLastMessage).getTime() - new Date(aLastMessage).getTime();
+      }
+      
+      // If only one has messages, prioritize the one with messages
+      if (aLastMessage && !bLastMessage) return -1;
+      if (!aLastMessage && bLastMessage) return 1;
+      
+      // If neither has messages, sort by join date (most recent first)
+      // Assuming groups have a created_at or joined_at field
+      const aJoinDate = a.joined_at || a.created_at;
+      const bJoinDate = b.joined_at || b.created_at;
+      
+      if (aJoinDate && bJoinDate) {
+        return new Date(bJoinDate).getTime() - new Date(aJoinDate).getTime();
+      }
+      
+      return 0;
+    });
+  }, [userGroups, groupLastMessageTimes]);
+
   if (loading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
@@ -1520,14 +1590,14 @@ if (!user) {
                 ) : (
                   <div className="p-4">
                     <h4 className="font-medium text-gray-900 mb-3">Your Group Chats</h4>
-                    {userGroups.length === 0 ? (
+                    {sortedUserGroups.length === 0 ? (
                       <div className="text-center text-gray-500 py-8">
                         <p className="mb-2">No group chats yet</p>
                         <p className="text-sm">Join a group to start chatting!</p>
                       </div>
                     ) : (
                       <div className="space-y-2">
-                        {userGroups.map((group) => {
+                        {sortedUserGroups.map((group) => {
                           const unreadCount = unreadCounts.groups[group.id] || 0;
                           return (
                             <button
