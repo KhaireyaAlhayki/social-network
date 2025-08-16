@@ -169,6 +169,7 @@ export default function GroupDetailPage({
   const [searchResults, setSearchResults] = useState<User[]>([])
   const [selectedUsers, setSelectedUsers] = useState<User[]>([])
   const [inviting, setInviting] = useState(false)
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState(false)
 
   useEffect(() => {
     if (groupId) {
@@ -377,6 +378,9 @@ export default function GroupDetailPage({
       
       // Filter users by full name or nickname only (matching PeoplePage.tsx logic)
       const filteredUsers = allUsers.filter((user: User) => {
+        // Exclude current user from search results
+        if (user.id === currentUser?.id) return false
+        
         const searchQuery = query.toLowerCase()
         const fullName = `${user.first_name} ${user.last_name}`.toLowerCase()
         const nickname = user.nickname?.toLowerCase() || ""
@@ -528,10 +532,12 @@ export default function GroupDetailPage({
       toast.error(errorMessage)
     }
   }
+  const handleLeaveClick = () => {
+    setShowLeaveConfirm(true)
+  }
+  
   const leaveGroup = async () => {
-    if (!confirm('Are you sure you want to leave this group?')) {
-      return
-    }
+    setShowLeaveConfirm(false)
     try {
       await axios.post(`http://localhost:8080/api/groups/${groupId}/leave`, {}, {
         withCredentials: true
@@ -545,9 +551,9 @@ export default function GroupDetailPage({
         member_count: Math.max(0, (prev.member_count || 1) - 1)
       } : null)
       
-      // Redirect to groups page after leaving
+      // Redirect to dashboard groups tab after leaving
       setTimeout(() => {
-        router.push('/groups')
+        router.push('/dashboard?tab=groups')
       }, 1500)
     } catch (error: any) {
       console.error('Error leaving group:', error)
@@ -684,6 +690,15 @@ export default function GroupDetailPage({
                     )}
                   </Link>
                 )}
+                {group.is_member && (
+                  <button
+                    onClick={() => setShowInviteModal(true)}
+                    className="p-2 text-gray-600 hover:text-green-600 transition-colors"
+                    title="Invite Users"
+                  >
+                    <UserPlus className="w-5 h-5" />
+                  </button>
+                )}
                 {group.is_creator ? (
                   <>
                     <button
@@ -693,23 +708,10 @@ export default function GroupDetailPage({
                     >
                       <Image className="w-5 h-5" />
                     </button>
-                    <button
-                      onClick={() => setShowInviteModal(true)}
-                      className="p-2 text-gray-600 hover:text-green-600 transition-colors"
-                      title="Invite Users"
-                    >
-                      <UserPlus className="w-5 h-5" />
-                    </button>
-                    <Link
-                      href={`/groups/${groupId}/settings`}
-                      className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
-                    >
-                      <Settings className="w-5 h-5" />
-                    </Link>
                   </>
                 ) : (
                   <button
-                    onClick={leaveGroup}
+                    onClick={handleLeaveClick}
                     className="bg-red-600 text-white px-6 py-2 rounded-lg hover:bg-red-700 transition-colors flex items-center gap-2"
                   >
                     <UserMinus className="w-4 h-4" />
@@ -951,7 +953,14 @@ export default function GroupDetailPage({
                 </div>
               </div>
             )}
-            {activeTab === 'events' && (
+            {activeTab === 'events' && !group.is_member && (
+              <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-8 text-center">
+                <Lock className="w-12 h-12 mx-auto mb-4 text-gray-300" />
+                <h3 className="text-lg font-medium text-gray-900 mb-2">Members Only Content</h3>
+                <p className="text-gray-500">You need to be a member of this group to view and create events.</p>
+              </div>
+            )}
+            {activeTab === 'events' && group.is_member && (
               <div className="space-y-6">
                 {/* Create Event Button */}
                 <div className="flex justify-between items-center">
@@ -1347,13 +1356,13 @@ export default function GroupDetailPage({
                       <Calendar className="w-5 h-5" />
                       Events
                     </button>
-                    <Link
-                      href={`/groups/${groupId}/members`}
-                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
+                    <button
+                      onClick={() => setActiveTab('members')}
+                      className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"
                     >
                       <Users className="w-5 h-5" />
                       View All Members
-                    </Link>
+                    </button>
                   </>
                 ) : (
                   /* Non-members can only view members */
@@ -1549,6 +1558,31 @@ export default function GroupDetailPage({
                     {inviting ? 'Inviting...' : `Invite ${selectedUsers.length} User${selectedUsers.length !== 1 ? 's' : ''}`}
                   </button>
                 </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Leave Group Confirmation Modal */}
+        {showLeaveConfirm && (
+          <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+            <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+              <h3 className="text-lg font-semibold text-gray-900 mb-4">Leave Group</h3>
+              <p className="text-gray-600 mb-6">Are you sure you want to leave <strong>{group.name}</strong>?? You will no longer have access to group content and will need to request to join again.</p>
+              
+              <div className="flex gap-3">
+                <button
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="flex-1 px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={leaveGroup}
+                  className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 transition-colors"
+                >
+                  Leave Group
+                </button>
               </div>
             </div>
           </div>

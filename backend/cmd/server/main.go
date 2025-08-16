@@ -1099,6 +1099,13 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check if group name already exists
+	existingGroup, err := s.groupRepo.GetByName(name)
+	if err == nil && existingGroup != nil {
+		auth.WriteError(w, http.StatusBadRequest, "A group with this name already exists")
+		return
+	}
+
 	group := &groups.Group{
 		Name:        name,
 		Description: description,
@@ -1436,12 +1443,10 @@ func (s *Server) handleInviteToGroup(w http.ResponseWriter, r *http.Request) {
 
 	// Create the invitation
 	invitation := &groups.GroupInvitation{
-		ID:        fmt.Sprintf("%d", time.Now().UnixNano()),
 		GroupID:   groupID,
 		InviterID: currentUser.ID,
 		InviteeID: req.UserID,
 		Status:    "pending",
-		CreatedAt: time.Now(),
 	}
 
 	if err := s.groupRepo.CreateInvitation(invitation); err != nil {

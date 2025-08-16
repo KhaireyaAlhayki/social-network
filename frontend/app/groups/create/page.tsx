@@ -392,7 +392,7 @@ export default function CreateGroupPage() {
             {/* Submit Button */}
             <div className="flex justify-end gap-4 pt-6 border-t">
               <Link
-                href="/groups"
+                href="/dashboard?tab=groups"
                 className="px-6 py-3 text-gray-600 hover:text-gray-900 transition-colors"
               >
                 Cancel

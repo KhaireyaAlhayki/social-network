@@ -785,16 +785,16 @@ func (r *Repository) GetVisibleGroups(currentUserID string) ([]*Group, error) {
 			-- Exclude groups where user is already a member
 			gm.user_id IS NULL
 			AND (
-				-- Always show groups created by the current user
+				-- Always show groups created by the current user (but only if not a member)
 				g.creator_id = ?
 				OR
-				-- Show groups from users with public profiles that current user follows
+				-- Show groups from users with public profiles that current user follows (one-way follow is enough)
 				(u.is_public = 1 AND EXISTS (
 					SELECT 1 FROM followers f 
 					WHERE f.follower_id = ? AND f.following_id = g.creator_id AND f.status = 'accepted'
 				))
 				OR
-				-- Show groups from users with private profiles that mutually follow each other
+				-- Show groups from users with private profiles only if mutual follow relationship exists
 				(u.is_public = 0 AND EXISTS (
 					SELECT 1 FROM followers f1 
 					WHERE f1.follower_id = ? AND f1.following_id = g.creator_id AND f1.status = 'accepted'
@@ -835,6 +835,33 @@ func (r *Repository) GetVisibleGroups(currentUserID string) ([]*Group, error) {
 	}
 
 	return groups, nil
+}
+
+// GetByName returns a group by its name
+func (r *Repository) GetByName(name string) (*Group, error) {
+	query := `
+		SELECT id, name, description, creator_id, avatar_path, created_at
+		FROM groups
+		WHERE name = ?
+		LIMIT 1
+	`
+
+	row := r.db.QueryRow(query, name)
+	group := &Group{}
+
+	err := row.Scan(
+		&group.ID, &group.Name, &group.Description, &group.CreatorID,
+		&group.AvatarPath, &group.CreatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, nil // No group found with this name
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return group, nil
 }
 
 // CreateJoinRequest creates a join request (invitation) from a user to join a group

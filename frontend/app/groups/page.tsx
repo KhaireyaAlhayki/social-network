@@ -7,6 +7,14 @@ import { Users, Plus, MessageCircle, Calendar, Settings } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useWebSocket } from '../../lib/useWebSocket'
+import GroupSearch from '../../components/GroupSearch'
+
+interface User {
+  id: string
+  first_name: string
+  last_name: string
+  avatar_path?: string
+}
 
 interface Group {
   id: string
@@ -47,11 +55,13 @@ interface GroupsPageProps {
 
 export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
   const [groups, setGroups] = useState<Group[]>([])
+  const [filteredGroups, setFilteredGroups] = useState<Group[]>([])
   const [receivedInvitations, setReceivedInvitations] = useState<GroupInvitation[]>([])
   const [sentInvitations, setSentInvitations] = useState<GroupInvitation[]>([])
   const [invitationTab, setInvitationTab] = useState('received')
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'all' | 'my-groups' | 'invitations'>('all')
+  const [user, setUser] = useState<User | null>(null)
   const router = useRouter()
   const { lastMessage } = useWebSocket()
 
@@ -64,25 +74,31 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
     }
   }, [activeTab])
 
-  // Initial load - fetch invitations on component mount
+  // Initial load - fetch invitations and user data on component mount
   useEffect(() => {
     fetchReceivedInvitations()
     fetchSentInvitations()
+    fetchCurrentUser()
   }, [])
+
+  const fetchCurrentUser = async () => {
+    try {
+      const response = await axios.get('http://localhost:8080/api/auth/me', {
+        withCredentials: true
+      })
+      setUser(response.data)
+    } catch (error) {
+      console.error('Error fetching current user:', error)
+    }
+  }
 
   // Handle real-time WebSocket messages for group invitations and join requests
   useEffect(() => {
     if (lastMessage && lastMessage.type === 'group_invite') {
-      // Show toast notification for new group invitation
-      toast.success(`${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}!`)
-      
-      // Refresh invitations list to show the new invitation
+      // Only refresh invitations list - toast is handled by dashboard
       fetchReceivedInvitations()
     } else if (lastMessage && lastMessage.type === 'group_join_request') {
-      // Show toast notification for new join request
-      toast.success(`${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`)
-      
-      // Refresh invitations list to show the new join request
+      // Only refresh invitations list - toast is handled by dashboard
       fetchReceivedInvitations()
     } else if (lastMessage && lastMessage.type === 'member_joined') {
       // Show toast notification when someone joins your group
@@ -91,25 +107,25 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
       // Refresh invitations list to update status
       fetchReceivedInvitations()
     } else if (lastMessage && lastMessage.type === 'join_request_accepted') {
-      // Show toast notification when your join request is accepted
-      toast.success(`${lastMessage.data.message}`)
-      
-      // Refresh groups and invitations to update status
+      // Only refresh data - toast is handled by dashboard
       fetchGroups()
       fetchSentInvitations()
     } else if (lastMessage && lastMessage.type === 'join_request_rejected') {
-      // Show toast notification when your join request is rejected
-      toast.error(`${lastMessage.data.message}`)
-      
-      // Refresh groups and invitations to update status
+      // Only refresh data - toast is handled by dashboard
       fetchGroups()
       fetchSentInvitations()
     } else if (lastMessage && lastMessage.type === 'join_request_cancelled') {
-      // Show toast notification when someone cancels their join request
-      toast(`${lastMessage.data.message}`)
-      
-      // Refresh invitations list to remove the cancelled request
+      // Only refresh invitations list - toast is handled by dashboard
       fetchReceivedInvitations()
+    } else if (lastMessage && lastMessage.type === 'member_left') {
+      // When user leaves a group, refresh all invitation lists
+      if (lastMessage.data.user_id === user?.id) {
+        fetchReceivedInvitations()
+        fetchSentInvitations()
+      } else {
+        // When someone else leaves, only refresh received invitations
+        fetchReceivedInvitations()
+      }
     }
   }, [lastMessage])
 
@@ -120,7 +136,9 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
       const response = await axios.get(`http://localhost:8080${endpoint}`, {
         withCredentials: true
       })
-      setGroups(response.data || [])
+      const groupsData = response.data || []
+      setGroups(groupsData)
+      setFilteredGroups(groupsData)
     } catch (error) {
       console.error('Error fetching groups:', error)
       toast.error('Failed to load groups')
@@ -319,7 +337,7 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
                         <div>
                           <p className="font-medium text-gray-900">
                             <span className="text-blue-600">{invitation.inviter?.first_name} {invitation.inviter?.last_name}</span>
-                            {' '}{invitation.inviter_id !== invitation.group?.creator_id ? 'requested to join' : 'invited you to join'}{' '}
+                            {' '}{invitation.invitee_id === invitation.group?.creator_id ? 'requested to join' : 'invited you to join'}{' '}
                             <span className="font-semibold">{invitation.group?.name}</span>
                           </p>
                           <p className="text-sm text-gray-600 mt-1">{invitation.group?.description}</p>
@@ -368,8 +386,8 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
                         </div>
                         <div>
                           <p className="font-medium text-gray-900">
-                            You {invitation.inviter_id !== invitation.group?.creator_id ? 'requested to join' : 'invited'}{' '}
-                            {invitation.inviter_id !== invitation.group?.creator_id ? (
+                            You {invitation.invitee_id === invitation.group?.creator_id ? 'requested to join' : 'invited'}{' '}
+                            {invitation.invitee_id === invitation.group?.creator_id ? (
                               <span className="font-semibold">{invitation.group?.name}</span>
                             ) : (
                               <>
@@ -402,8 +420,17 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
           </div>
         )}
 
+        {/* Search Component for Groups */}
+        {activeTab !== 'invitations' && (
+          <GroupSearch 
+            groups={groups}
+            onFilteredGroupsChange={setFilteredGroups}
+            placeholder={activeTab === 'my-groups' ? "Search your groups..." : "Search all groups..."}
+          />
+        )}
+
         {/* Groups Grid */}
-        {activeTab !== 'invitations' && (groups.length === 0 ? (
+        {activeTab !== 'invitations' && (filteredGroups.length === 0 ? (
           <div className="text-center py-12">
             <Users className="w-16 h-16 text-gray-400 mx-auto mb-4" />
             <h3 className="text-xl font-medium text-gray-900 mb-2">
@@ -426,7 +453,7 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {/* Show regular groups */}
-            {groups.map((group) => (
+            {filteredGroups.map((group) => (
               <div key={group.id} className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow">
                 <div className="p-6">
                   <div className="flex items-start justify-between mb-4">

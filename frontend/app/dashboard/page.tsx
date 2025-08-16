@@ -71,6 +71,14 @@ function DashboardContent() {
   const [loading, setLoading] = useState(true);
   const router = useRouter();
   const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups' | 'user_profile'>('home');
+
+  // Check for tab parameter in URL to set initial page
+  useEffect(() => {
+    const tab = searchParams.get('tab');
+    if (tab === 'groups') {
+      setSelectedPage('groups');
+    }
+  }, [searchParams]);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
@@ -564,6 +572,29 @@ function DashboardContent() {
         setUnreadNotificationCount(prev => prev + 1);
       } else {
         console.log('[DEBUG] Skipping duplicate join request rejected notification ID:', notificationId);
+      }
+    } else if (lastMessage.type === 'join_request_cancelled') {
+      // Remove join request notification from bell when cancelled
+      if (lastMessage.data.group_id) {
+        setNotifications(prev => prev.filter(notification => 
+          !(notification.type === 'join_request' && notification.related_id === lastMessage.data.group_id)
+        ));
+        // Decrease unread count if the removed notification was unread
+        setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+      }
+    } else if (lastMessage.type === 'member_left') {
+      // Remove all group-related notifications when user leaves a group
+      if (lastMessage.data.group_id && lastMessage.data.user_id === user.id) {
+        setNotifications(prev => prev.filter(notification => 
+          notification.related_id !== lastMessage.data.group_id
+        ));
+        // Recalculate unread count
+        setUnreadNotificationCount(prev => {
+          const removedCount = notifications.filter(n => 
+            n.related_id === lastMessage.data.group_id && !n.is_read
+          ).length;
+          return Math.max(0, prev - removedCount);
+        });
       }
     }
     
@@ -1133,7 +1164,7 @@ if (!user) {
       </header>
 
       {/* Navigation */}
-      <nav className="bg-white shadow-sm border-b">
+      <nav className="bg-white shadow-sm border-b sticky top-0 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex space-x-8">
             <button
