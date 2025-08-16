@@ -321,21 +321,28 @@ function DashboardContent() {
         // Add to processed messages (keep only last 1000 to prevent memory issues)
         setProcessedMessageIds(prev => [...prev, messageId].slice(-1000));
         
-        // Increment unread count for group messages
-        setUnreadCounts(prev => {
-          const newCounts = {
-            ...prev,
-            groups: {
-              ...prev.groups,
-              [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1
-            }
-          };
-          // Save to localStorage immediately
-          const storageKey = `unreadCounts_${user.id}`;
-          console.log('[DEBUG] WebSocket - Saving group message unread count:', newCounts);
-          localStorage.setItem(storageKey, JSON.stringify(newCounts));
-          return newCounts;
-        });
+        // Check if the group chat window is currently open for this specific group
+        const isGroupChatOpen = chatState.isOpen && chatState.chatType === 'group' && chatState.selectedGroupId === lastMessage.group_id;
+        
+        if (!isGroupChatOpen) {
+          // Only increment unread count if the group chat window is NOT open
+          setUnreadCounts(prev => {
+            const newCounts = {
+              ...prev,
+              groups: {
+                ...prev.groups,
+                [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1
+              }
+            };
+            // Save to localStorage immediately
+            const storageKey = `unreadCounts_${user.id}`;
+            console.log('[DEBUG] WebSocket - Saving group message unread count:', newCounts);
+            localStorage.setItem(storageKey, JSON.stringify(newCounts));
+            return newCounts;
+          });
+        } else {
+          console.log('[DEBUG] Skipping group message unread count - chat window is open for group:', lastMessage.group_id);
+        }
       } else {
         console.log('[DEBUG] Skipping duplicate group message ID:', messageId);
       }
@@ -1112,7 +1119,11 @@ if (!user) {
                   </svg>
                   Back to Groups
                 </button>
-                <GroupDetailPage groupId={selectedGroupId} onOpenGroupChat={handleOpenGroupChat} />
+                <GroupDetailPage 
+                  groupId={selectedGroupId} 
+                  onOpenGroupChat={handleOpenGroupChat} 
+                  unreadCount={unreadCounts.groups[selectedGroupId] || 0}
+                />
               </div>
             ) : (
               <GroupsPage onGroupSelect={setSelectedGroupId} />

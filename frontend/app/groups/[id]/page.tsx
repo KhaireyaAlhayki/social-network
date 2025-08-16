@@ -119,10 +119,12 @@ interface GroupDetailPageProps {
 
 export default function GroupDetailPage({ 
   groupId: propGroupId, 
-  onOpenGroupChat 
+  onOpenGroupChat,
+  unreadCount = 0
 }: { 
   groupId?: string;
   onOpenGroupChat?: (groupId: string) => void;
+  unreadCount?: number;
 }) {
   const params = useParams()
   const router = useRouter()
@@ -620,18 +622,28 @@ export default function GroupDetailPage({
                 {onOpenGroupChat ? (
                   <button
                     onClick={() => onOpenGroupChat(groupId)}
-                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors relative"
                     title="Group Chat"
                   >
                     <MessageCircle className="w-5 h-5" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-xs rounded-full h-4 w-4 flex items-center justify-center font-medium">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
                   </button>
                 ) : (
                   <Link
                     href={`/groups/${groupId}/chat`}
-                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors"
+                    className="p-2 text-gray-600 hover:text-blue-600 transition-colors relative"
                     title="Group Chat"
                   >
                     <MessageCircle className="w-5 h-5" />
+                    {unreadCount > 0 && (
+                      <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-xs rounded-full h-4 w-4 flex items-center justify-center font-medium">
+                        {unreadCount > 99 ? '99+' : unreadCount}
+                      </span>
+                    )}
                   </Link>
                 )}
                 {group.is_creator ? (
