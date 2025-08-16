@@ -1427,6 +1427,13 @@ func (s *Server) handleInviteToGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check if there's already a pending invitation
+	existingInvite, err := s.groupRepo.GetPendingInvitation(groupID, req.UserID)
+	if err == nil && existingInvite != nil {
+		auth.WriteError(w, http.StatusBadRequest, "User already has a pending invitation to this group")
+		return
+	}
+
 	// Create the invitation
 	invitation := &groups.GroupInvitation{
 		ID:        fmt.Sprintf("%d", time.Now().UnixNano()),

@@ -7,6 +7,7 @@ import { ArrowLeft, Users, MessageCircle, Calendar, Settings, UserPlus, UserMinu
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import UserProfilePage from '../../dashboard/UserProfilePage'
+import UserListItem from '@/components/UserListItem'
 // Reuse functions from PeoplePage.tsx for consistency
 const getAvatarUrl = (avatarPath?: string | null) => {
   if (!avatarPath) return undefined;
@@ -230,9 +231,12 @@ export default function GroupDetailPage({
         withCredentials: true
       })
       setMembers(response.data || [])
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching members:', error)
-      toast.error('Failed to load members')
+      // Only show error notification if user is a member (403 errors for non-members are expected)
+      if (group?.is_member && error.response?.status !== 403) {
+        toast.error('Failed to load members')
+      }
     }
   }
   const fetchEvents = async () => {
@@ -241,9 +245,12 @@ export default function GroupDetailPage({
         withCredentials: true
       })
       setEvents(response.data || [])
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching events:', error)
-      toast.error('Failed to load events')
+      // Only show error notification if user is a member (403 errors for non-members are expected)
+      if (group?.is_member && error.response?.status !== 403) {
+        toast.error('Failed to load events')
+      }
     }
   }
   const fetchPosts = async () => {
@@ -253,9 +260,12 @@ export default function GroupDetailPage({
         withCredentials: true
       })
       setPosts(response.data || [])
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error fetching posts:', error)
-      toast.error('Failed to load posts')
+      // Only show error notification if user is a member (403 errors for non-members are expected)
+      if (group?.is_member && error.response?.status !== 403) {
+        toast.error('Failed to load posts')
+      }
     } finally {
       setFeedLoading(false)
     }
@@ -359,10 +369,21 @@ export default function GroupDetailPage({
     }
 
     try {
-      const response = await axios.get(`http://localhost:8080/api/users/search?q=${encodeURIComponent(query)}`, {
+      // Get all users and filter client-side by name or nickname only (not email)
+      const response = await axios.get('http://localhost:8080/api/users', {
         withCredentials: true
       })
-      setSearchResults(response.data || [])
+      const allUsers = response.data || []
+      
+      // Filter users by full name or nickname only (matching PeoplePage.tsx logic)
+      const filteredUsers = allUsers.filter((user: User) => {
+        const searchQuery = query.toLowerCase()
+        const fullName = `${user.first_name} ${user.last_name}`.toLowerCase()
+        const nickname = user.nickname?.toLowerCase() || ""
+        return fullName.includes(searchQuery) || nickname.includes(searchQuery)
+      })
+      
+      setSearchResults(filteredUsers)
     } catch (error) {
       console.error('Error searching users:', error)
       setSearchResults([])
@@ -386,20 +407,34 @@ export default function GroupDetailPage({
 
     setInviting(true)
     try {
-      const promises = selectedUsers.map(user =>
-        axios.post(`http://localhost:8080/api/groups/${groupId}/invite`, {
-          user_id: user.id
-        }, {
-          withCredentials: true
-        })
+      // Enforce limit of 15 invitations per submission
+      const usersToInvite = selectedUsers.slice(0, 15)
+
+      const results = await Promise.allSettled(
+        usersToInvite.map(user =>
+          axios.post(`http://localhost:8080/api/groups/${groupId}/invite`, {
+            user_id: user.id
+          }, {
+            withCredentials: true
+          })
+        )
       )
 
-      await Promise.all(promises)
-      toast.success(`Invited ${selectedUsers.length} user${selectedUsers.length > 1 ? 's' : ''} successfully!`)
-      setShowInviteModal(false)
-      setSelectedUsers([])
-      setSearchQuery('')
-      setSearchResults([])
+      const successfulInvites = results.filter(r => r.status === 'fulfilled').length
+      const failedInvites = results.filter(r => r.status === 'rejected').length
+
+      if (successfulInvites > 0) {
+        toast.success(`Invited ${successfulInvites} user${successfulInvites > 1 ? 's' : ''} successfully${failedInvites > 0 ? `, ${failedInvites} failed` : ''}.`)
+        setShowInviteModal(false)
+        setSelectedUsers([])
+        setSearchQuery('')
+        setSearchResults([])
+      } else {
+        // Show first error message if available
+        const firstError: any = (results.find(r => r.status === 'rejected') as PromiseRejectedResult | undefined)?.reason
+        const errMsg = firstError?.response?.data?.error || firstError?.message || 'Failed to invite users'
+        toast.error(errMsg)
+      }
     } catch (error: any) {
       console.error('Error inviting users:', error)
       toast.error(error.response?.data?.error || 'Failed to invite users')
@@ -534,9 +569,12 @@ export default function GroupDetailPage({
         withCredentials: true
       })
       setVoterDetails(prev => ({ ...prev, [eventId]: response.data }))
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to fetch voter details:', error)
-      toast.error('Failed to load voter details')
+      // Only show error notification if user is a member (403 errors for non-members are expected)
+      if (group?.is_member && error.response?.status !== 403) {
+        toast.error('Failed to load voter details')
+      }
     } finally {
       setLoadingResults(null)
     }
@@ -1441,31 +1479,12 @@ export default function GroupDetailPage({
                 {searchResults.length > 0 && (
                   <div className="border border-gray-200 rounded-lg max-h-40 overflow-y-auto">
                     {searchResults.map((user) => (
-                      <button
+                      <UserListItem
                         key={user.id}
+                        user={user}
                         onClick={() => handleUserSelect(user)}
-                        className="w-full p-3 text-left hover:bg-gray-50 flex items-center gap-3 border-b border-gray-100 last:border-b-0"
-                      >
-                        <div className="w-8 h-8 bg-gray-200 rounded-full flex items-center justify-center overflow-hidden flex-shrink-0">
-                          {user.avatar_path ? (
-                            <img
-                              src={getAvatarUrl(user.avatar_path)}
-                              alt={`${user.first_name} ${user.last_name}`}
-                              className="w-8 h-8 rounded-full object-cover"
-                            />
-                          ) : (
-                            <User className="w-4 h-4 text-gray-500" />
-                          )}
-                        </div>
-                        <div>
-                          <div className="font-medium text-gray-900">
-                            {user.first_name} {user.last_name}
-                          </div>
-                          {user.nickname && (
-                            <div className="text-sm text-gray-500">@{user.nickname}</div>
-                          )}
-                        </div>
-                      </button>
+                        className="w-full p-3 text-left border-b border-gray-100 last:border-b-0"
+                      />
                     ))}
                   </div>
                 )}

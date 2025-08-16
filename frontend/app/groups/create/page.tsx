@@ -7,12 +7,14 @@ import { ArrowLeft, Users, Search, X } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import api from '@/lib/axios'
+import UserListItem from '@/components/UserListItem'
 
 interface User {
   id: string
   first_name: string
   last_name: string
   email: string
+  nickname?: string | null
   avatar_path?: string
 }
 
@@ -59,7 +61,8 @@ export default function CreateGroupPage() {
       setSelectedMembers([...selectedMembers, user])
     }
     setSearchQuery('')
-    setShowUserSearch(false)
+    // Keep search open to allow selecting multiple users
+    // setShowUserSearch(false) - removed to allow multiple selections
   }
 
   const removeMember = (userId: string) => {
@@ -94,9 +97,13 @@ export default function CreateGroupPage() {
   const filteredUsers = users.filter(user => 
     !selectedMembers.find(m => m.id === user.id) &&
     currentUser && user.id !== currentUser.id &&
-    (user.first_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-     user.last_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-     user.email.toLowerCase().includes(searchQuery.toLowerCase()))
+    (() => {
+      if (!searchQuery.trim()) return true
+      const query = searchQuery.toLowerCase()
+      const fullName = `${user.first_name} ${user.last_name}`.toLowerCase()
+      const nickname = user.nickname?.toLowerCase() || ""
+      return fullName.includes(query) || nickname.includes(query)
+    })()
   )
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -134,19 +141,28 @@ export default function CreateGroupPage() {
       
       // Send invitations to selected members
       if (selectedMembers.length > 0) {
-        const invitationPromises = selectedMembers.map(member => 
-          api.post(`/api/groups/${groupId}/invite`, {
-            user_id: member.id
-          }).catch(error => {
-            console.error(`Failed to invite ${member.first_name} ${member.last_name}:`, error)
-            return null
-          })
+        const invitationResults = await Promise.allSettled(
+          selectedMembers.map(member => 
+            axios.post(`http://localhost:8080/api/groups/${groupId}/invite`, {
+              user_id: member.id
+            }, {
+              withCredentials: true
+            })
+          )
         )
         
-        await Promise.all(invitationPromises)
+        const successfulInvites = invitationResults.filter(result => result.status === 'fulfilled').length
+        const failedInvites = invitationResults.filter(result => result.status === 'rejected').length
         
-        const successfulInvites = invitationPromises.length
-        toast.success(`Group created successfully! ${successfulInvites} invitation(s) sent.`)
+        if (failedInvites > 0) {
+          console.error('Some invitations failed:', invitationResults.filter(r => r.status === 'rejected'))
+        }
+        
+        if (successfulInvites > 0) {
+          toast.success(`Group created successfully! ${successfulInvites} invitation(s) sent.${failedInvites > 0 ? ` ${failedInvites} failed.` : ''}`)
+        } else {
+          toast.success('Group created successfully! Note: All invitations failed to send.')
+        }
       } else {
         toast.success('Group created successfully!')
       }
@@ -318,28 +334,12 @@ export default function CreateGroupPage() {
                   <div className="absolute z-10 w-full mt-1 bg-white border border-gray-200 rounded-lg shadow-lg max-h-48 overflow-y-auto">
                     {filteredUsers.length > 0 ? (
                       filteredUsers.slice(0, 5).map((user) => (
-                        <button
+                        <UserListItem
                           key={user.id}
-                          type="button"
+                          user={user}
                           onClick={() => addMember(user)}
-                          className="w-full px-4 py-3 text-left hover:bg-gray-50 flex items-center gap-3 border-b border-gray-100 last:border-b-0"
-                        >
-                          <div className="w-8 h-8 bg-gray-300 rounded-full flex-shrink-0">
-                            {user.avatar_path && (
-                              <img
-                                src={`http://localhost:8080${user.avatar_path}`}
-                                alt={`${user.first_name} ${user.last_name}`}
-                                className="w-8 h-8 rounded-full object-cover"
-                              />
-                            )}
-                          </div>
-                          <div>
-                            <p className="font-medium text-gray-900">
-                              {user.first_name} {user.last_name}
-                            </p>
-                            <p className="text-sm text-gray-500">{user.email}</p>
-                          </div>
-                        </button>
+                          className="w-full px-4 py-3 text-left border-b border-gray-100 last:border-b-0"
+                        />
                       ))
                     ) : (
                       <div className="px-4 py-3 text-gray-500 text-sm">

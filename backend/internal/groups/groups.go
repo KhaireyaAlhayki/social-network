@@ -669,7 +669,12 @@ func (r *Repository) GetInvitationsByUserID(userID string) ([]*GroupInvitation, 
 		JOIN groups g ON gi.group_id = g.id
 		JOIN users inviter ON gi.inviter_id = inviter.id
 		WHERE gi.invitee_id = ?
-		ORDER BY gi.created_at DESC
+		ORDER BY 
+			CASE gi.status 
+				WHEN 'pending' THEN 0 
+				ELSE 1 
+			END,
+			gi.created_at DESC
 	`
 
 	rows, err := r.db.Query(query, userID)
@@ -928,6 +933,34 @@ func (r *Repository) GetInvitationByUserAndGroup(userID, groupID string) (*Group
 
 	if err == sql.ErrNoRows {
 		return nil, nil // No invitation found
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return invitation, nil
+}
+
+// GetPendingInvitation checks if there's a pending invitation for a specific user to a group
+func (r *Repository) GetPendingInvitation(groupID, userID string) (*GroupInvitation, error) {
+	query := `
+		SELECT id, group_id, inviter_id, invitee_id, status, created_at
+		FROM group_invitations
+		WHERE group_id = ? AND invitee_id = ? AND status = 'pending'
+		ORDER BY created_at DESC
+		LIMIT 1
+	`
+
+	row := r.db.QueryRow(query, groupID, userID)
+	invitation := &GroupInvitation{}
+
+	err := row.Scan(
+		&invitation.ID, &invitation.GroupID, &invitation.InviterID,
+		&invitation.InviteeID, &invitation.Status, &invitation.CreatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, nil // No pending invitation found
 	}
 	if err != nil {
 		return nil, err
