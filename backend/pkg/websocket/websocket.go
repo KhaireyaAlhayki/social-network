@@ -425,7 +425,7 @@ func (c *Client) readPump() {
 			c.handlePrivateMessage(&msg)
 		case "group_message":
 			c.handleGroupMessage(&msg)
-		case "typing":
+		case "typing", "group_typing":
 			c.handleTyping(&msg)
 		default:
 			log.Printf("Unknown message type: %s", msg.Type)
@@ -569,10 +569,34 @@ func (c *Client) handleTyping(msg *Message) {
         log.Printf("Error marshaling typing message: %v", err)
         return
     }
-    if msg.RecipientID != "" {
-        c.Hub.SendToUser(msg.RecipientID, messageBytes)
-    } else if msg.GroupID != "" {
-        c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
+    
+    // Handle different types of typing indicators
+    switch msg.Type {
+    case "typing":
+        if msg.RecipientID != "" {
+            c.Hub.SendToUser(msg.RecipientID, messageBytes)
+        }
+    case "group_typing":
+        if msg.GroupID != "" {
+            msg.SenderID = c.UserID
+            // Get sender's name from the database if not provided
+            if msg.SenderName == "" {
+                var firstName, lastName string
+                query := "SELECT first_name, last_name FROM users WHERE id = ?"
+                err := c.Hub.MessageRepo.GetDB().QueryRow(query, c.UserID).Scan(&firstName, &lastName)
+                if err == nil {
+                    msg.SenderName = firstName + " " + lastName
+                } else {
+                    msg.SenderName = "Someone"
+                    log.Printf("Error getting user info: %v", err)
+                }
+            }
+            // Re-marshal with updated fields
+            if updatedBytes, err := json.Marshal(msg); err == nil {
+                messageBytes = updatedBytes
+            }
+            c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
+        }
     }
 }
 
