@@ -14,11 +14,11 @@ import (
 	"social-network/internal/auth"
 	"social-network/internal/followers"
 	"social-network/internal/groups"
+	"social-network/internal/messages"
 	"social-network/internal/notifications"
 	"social-network/internal/posts"
 	"social-network/internal/users"
 	"social-network/pkg/db/sqlite"
-	"social-network/internal/messages"
 	"social-network/pkg/websocket"
 
 	"github.com/gorilla/mux"
@@ -135,8 +135,6 @@ func main() {
 	api.HandleFunc("/groups/{groupId}/events/{eventId}/respond", authService.RequireAuth(server.handleRespondToEvent)).Methods("POST", "DELETE", "OPTIONS")
 	api.HandleFunc("/groups/{groupId}/events/{eventId}/voters", authService.RequireAuth(server.handleGetEventVoters)).Methods("GET")
 
-	
-
 	// Notification routes
 	api.HandleFunc("/notifications", authService.RequireAuth(server.handleGetNotifications)).Methods("GET")
 	api.HandleFunc("/notifications/{id}/read", authService.RequireAuth(server.handleMarkNotificationRead)).Methods("PUT")
@@ -157,7 +155,7 @@ func main() {
 
 	// Serve static files
 	router.PathPrefix("/static/").Handler(http.StripPrefix("/static/", http.FileServer(http.Dir("./static"))))
-	
+
 	// Serve uploaded files
 	router.PathPrefix("/uploads/").Handler(http.StripPrefix("/uploads/", http.FileServer(http.Dir("./uploads"))))
 
@@ -1093,7 +1091,7 @@ func (s *Server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 
 	name := r.FormValue("name")
 	description := r.FormValue("description")
-	
+
 	if name == "" {
 		auth.WriteError(w, http.StatusBadRequest, "Group name is required")
 		return
@@ -1194,7 +1192,7 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 		} else {
 			log.Printf("[DEBUG] IsMember result: %v", isMember)
 		}
-		
+
 		// Check for pending join request
 		hasPendingRequest := false
 		if !isMember && currentUser.ID != group.CreatorID {
@@ -1206,17 +1204,17 @@ func (s *Server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 
 		// Always add is_member property to response for authenticated users
 		response := map[string]interface{}{
-			"id":                 group.ID,
-			"name":               group.Name,
-			"description":        group.Description,
-			"creator_id":         group.CreatorID,
-			"avatar_path":        group.AvatarPath,
-			"created_at":         group.CreatedAt,
-			"creator":            group.Creator,
-			"members":            group.Members,
-			"member_count":       len(group.Members),
-			"is_member":          isMember,
-			"is_creator":         currentUser.ID == group.CreatorID,
+			"id":                  group.ID,
+			"name":                group.Name,
+			"description":         group.Description,
+			"creator_id":          group.CreatorID,
+			"avatar_path":         group.AvatarPath,
+			"created_at":          group.CreatedAt,
+			"creator":             group.Creator,
+			"members":             group.Members,
+			"member_count":        len(group.Members),
+			"is_member":           isMember,
+			"is_creator":          currentUser.ID == group.CreatorID,
 			"has_pending_request": hasPendingRequest,
 		}
 		auth.WriteJSON(w, http.StatusOK, response)
@@ -1277,7 +1275,7 @@ func (s *Server) handleJoinGroup(w http.ResponseWriter, r *http.Request) {
 	s.wsHub.SendToUser(group.CreatorID, notificationBytes)
 
 	auth.WriteJSON(w, http.StatusOK, map[string]interface{}{
-		"message": "Join request sent!",
+		"message":       "Join request sent!",
 		"invitation_id": invitation.ID,
 	})
 }
@@ -1312,7 +1310,7 @@ func (s *Server) handleCancelJoinRequest(w http.ResponseWriter, r *http.Request)
 		log.Printf("Failed to delete join request notification: %v", err)
 		// Don't fail the request if notification deletion fails
 	}
-	
+
 	// Send real-time WebSocket notification to group creator about cancellation
 	notification := map[string]interface{}{
 		"type": "join_request_cancelled",
@@ -1521,7 +1519,7 @@ func (s *Server) handleGetUserSentInvitations(w http.ResponseWriter, r *http.Req
 
 func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) {
 	log.Printf("handleAcceptInvitation called")
-	
+
 	currentUser := auth.GetUserFromContext(r)
 	if currentUser == nil {
 		log.Printf("No authenticated user found")
@@ -1560,13 +1558,13 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		log.Printf("AcceptInvitationAsCreator completed successfully")
-		
+
 		// Send notification to the user who requested to join
 		if invitation.InviterID != currentUser.ID {
 			// This is a join request - notify the requester that they were accepted
 			group, _ := s.groupRepo.GetByID(invitation.GroupID)
 			requester, _ := s.userRepo.GetByID(invitation.InviterID)
-			
+
 			// Send database notification to requester
 			err = s.notifRepo.CreateGroupJoinRequestNotification(
 				invitation.InviterID,
@@ -1577,7 +1575,7 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			if err != nil {
 				log.Printf("Failed to create acceptance notification: %v", err)
 			}
-			
+
 			// Send real-time WebSocket notification to requester
 			requesterNotification := map[string]interface{}{
 				"type": "join_request_accepted",
@@ -1589,7 +1587,7 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			}
 			requesterNotificationBytes, _ := json.Marshal(requesterNotification)
 			s.wsHub.SendToUser(invitation.InviterID, requesterNotificationBytes) // Send to requester
-			
+
 			// Send real-time WebSocket notification to group creator
 			creatorNotification := map[string]interface{}{
 				"type": "member_joined",
@@ -1649,7 +1647,7 @@ func (s *Server) handleRejectInvitation(w http.ResponseWriter, r *http.Request) 
 	if invitation.InviteeID == currentUser.ID && invitation.InviterID != currentUser.ID {
 		// This is a join request being rejected by the group creator
 		group, _ := s.groupRepo.GetByID(invitation.GroupID)
-		
+
 		// Send database notification
 		err = s.notifRepo.CreateGroupJoinRequestNotification(
 			invitation.InviterID,
@@ -1660,7 +1658,7 @@ func (s *Server) handleRejectInvitation(w http.ResponseWriter, r *http.Request) 
 		if err != nil {
 			log.Printf("Failed to create rejection notification: %v", err)
 		}
-		
+
 		// Send real-time WebSocket notification to requester
 		notification := map[string]interface{}{
 			"type": "join_request_rejected",
@@ -1913,9 +1911,9 @@ func (s *Server) handleCreateGroupPost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	post := &posts.Post{
-		GroupID:  &groupID,
-		UserID:   currentUser.ID,
-		Content:  content,
+		GroupID:   &groupID,
+		UserID:    currentUser.ID,
+		Content:   content,
 		ImagePath: imgPtr,
 	}
 
@@ -2081,30 +2079,30 @@ func (s *Server) handleSendGroupMessage(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		log.Printf("Failed to get group info for notification: %v", err)
 	}
-	
+
 	// Send WebSocket notification to group members - FIXED to include sender info
 	senderName := currentUser.FirstName + " " + currentUser.LastName
 	groupName := "Group"
 	groupAvatar := ""
-	
+
 	if group != nil {
 		groupName = group.Name
 		if group.AvatarPath != nil && *group.AvatarPath != "" {
 			groupAvatar = *group.AvatarPath
 		}
 	}
-	
+
 	notification := map[string]interface{}{
-		"type":          "group_message",
-		"group_id":      groupID,
-		"group_name":    groupName,
-		"group_avatar":  groupAvatar,
-		"message_id":    message.ID,
-		"sender_id":     message.SenderID,
-		"sender_name":   senderName,
-		"content":       message.Content,
-		"image_path":    message.ImagePath,
-		"timestamp":     message.CreatedAt.Unix(),
+		"type":         "group_message",
+		"group_id":     groupID,
+		"group_name":   groupName,
+		"group_avatar": groupAvatar,
+		"message_id":   message.ID,
+		"sender_id":    message.SenderID,
+		"sender_name":  senderName,
+		"content":      message.Content,
+		"image_path":   message.ImagePath,
+		"timestamp":    message.CreatedAt.Unix(),
 	}
 	log.Printf("[DEBUG] FIXED WebSocket - sender_name: '%s', group_name: '%s', group_avatar: '%s'", senderName, groupName, groupAvatar)
 	notificationBytes, _ := json.Marshal(notification)
@@ -2168,7 +2166,7 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Printf("Failed to get recipient info: %v", err)
 	}
-	
+
 	recipientName := "Someone"
 	if recipient != nil {
 		recipientName = recipient.FirstName + " " + recipient.LastName
@@ -2177,15 +2175,15 @@ func (s *Server) handleSendMessage(w http.ResponseWriter, r *http.Request) {
 	// Send WebSocket notification to recipient
 	// Use type "private_message" to align with frontend listeners
 	notification := map[string]interface{}{
-		"type":          "private_message",
-		"message_id":    message.ID,
-		"sender_id":     message.SenderID,
-		"sender_name":   senderName,
-		"sender_avatar": senderAvatar,
-		"recipient_id":  req.RecipientID,
+		"type":           "private_message",
+		"message_id":     message.ID,
+		"sender_id":      message.SenderID,
+		"sender_name":    senderName,
+		"sender_avatar":  senderAvatar,
+		"recipient_id":   req.RecipientID,
 		"recipient_name": recipientName,
-		"content":       message.Content,
-		"timestamp":     message.CreatedAt.Unix(),
+		"content":        message.Content,
+		"timestamp":      message.CreatedAt.Unix(),
 	}
 	log.Printf("[DEBUG] Private message WebSocket - sender_name: '%s', sender_avatar: '%s'", senderName, senderAvatar)
 	notificationBytes, _ := json.Marshal(notification)
@@ -2376,40 +2374,37 @@ func (s *Server) handleGetAllPosts(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(posts)
 }
 
-
 func (s *Server) handleIsFollowing(w http.ResponseWriter, r *http.Request) {
-    followerID := r.URL.Query().Get("follower")
-    followedID := r.URL.Query().Get("followed")
-    if followerID == "" || followedID == "" {
-        http.Error(w, "Missing follower or followed parameter", http.StatusBadRequest)
-        return
-    }
-    isFollowing, err := s.followerRepo.IsFollowing(followerID, followedID)
-    if err != nil {
-        http.Error(w, "Error checking follow relationship", http.StatusInternalServerError)
-        return
-    }
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(map[string]bool{"isFollowing": isFollowing})
+	followerID := r.URL.Query().Get("follower")
+	followedID := r.URL.Query().Get("followed")
+	if followerID == "" || followedID == "" {
+		http.Error(w, "Missing follower or followed parameter", http.StatusBadRequest)
+		return
+	}
+	isFollowing, err := s.followerRepo.IsFollowing(followerID, followedID)
+	if err != nil {
+		http.Error(w, "Error checking follow relationship", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]bool{"isFollowing": isFollowing})
 }
-
 
 func (s *Server) handleGetMessages(w http.ResponseWriter, r *http.Request) {
-    user1 := r.URL.Query().Get("user1")
-    user2 := r.URL.Query().Get("user2")
-    if user1 == "" || user2 == "" {
-        http.Error(w, "Missing user1 or user2 parameter", http.StatusBadRequest)
-        return
-    }
-    messages, err := s.wsHub.MessageRepo.GetMessagesBetweenUsers(user1, user2)
-    if err != nil {
-        http.Error(w, "Failed to get messages", http.StatusInternalServerError)
-        return
-    }
-    w.Header().Set("Content-Type", "application/json")
-    json.NewEncoder(w).Encode(messages)
+	user1 := r.URL.Query().Get("user1")
+	user2 := r.URL.Query().Get("user2")
+	if user1 == "" || user2 == "" {
+		http.Error(w, "Missing user1 or user2 parameter", http.StatusBadRequest)
+		return
+	}
+	messages, err := s.wsHub.MessageRepo.GetMessagesBetweenUsers(user1, user2)
+	if err != nil {
+		http.Error(w, "Failed to get messages", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(messages)
 }
-
 
 func (s *Server) handleWebSocket(w http.ResponseWriter, r *http.Request) {
 	// 1. Extract session_token from cookies
@@ -2557,7 +2552,7 @@ func (s *Server) handleCreateGroupEvent(w http.ResponseWriter, r *http.Request) 
 			log.Printf("Failed to get group members for event notifications: %v", err)
 		} else {
 			creatorName := currentUser.FirstName + " " + currentUser.LastName
-			
+
 			// Send notifications to all group members except the creator
 			for _, member := range members {
 				if member.UserID != currentUser.ID {

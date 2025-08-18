@@ -379,6 +379,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
             onChange={handleFileSelect}
             accept="image/*"
             className="hidden"
+            aria-label="Upload file"
           />
           <button
             type="button"

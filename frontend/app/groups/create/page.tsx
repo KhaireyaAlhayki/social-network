@@ -264,6 +264,7 @@ export default function CreateGroupPage() {
                       <button
                         type="button"
                         onClick={removeAvatar}
+                        aria-label="Remove group avatar"
                         className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
                       >
                         <X className="w-3 h-3" />
@@ -280,6 +281,7 @@ export default function CreateGroupPage() {
                     type="file"
                     accept="image/*"
                     onChange={handleAvatarChange}
+                    aria-label="Upload group avatar image"
                     className="block w-full text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-lg file:border-0 file:text-sm file:font-medium file:bg-blue-50 file:text-blue-700 hover:file:bg-blue-100"
                   />
                   <p className="text-sm text-gray-500 mt-1">
@@ -306,6 +308,7 @@ export default function CreateGroupPage() {
                           type="button"
                           onClick={() => removeMember(member.id)}
                           className="text-blue-600 hover:text-blue-800"
+                          aria-label={`Remove ${member.first_name} ${member.last_name}`}
                         >
                           <X className="w-3 h-3" />
                         </button>

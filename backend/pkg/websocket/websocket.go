@@ -459,145 +459,145 @@ func (c *Client) writePump() {
 }
 
 func (c *Client) handlePrivateMessage(msg *Message) {
-    // Enrich sender info (name, avatar)
-    var firstName, lastName string
-    var avatarPath *string
-    db := c.Hub.MessageRepo.GetDB()
-    if db != nil {
-        if err := db.QueryRow("SELECT first_name, last_name, avatar_path FROM users WHERE id = ?", c.UserID).Scan(&firstName, &lastName, &avatarPath); err == nil {
-            msg.SenderName = firstName + " " + lastName
-            if avatarPath != nil {
-                msg.SenderAvatar = *avatarPath
-            }
-        }
-    }
+	// Enrich sender info (name, avatar)
+	var firstName, lastName string
+	var avatarPath *string
+	db := c.Hub.MessageRepo.GetDB()
+	if db != nil {
+		if err := db.QueryRow("SELECT first_name, last_name, avatar_path FROM users WHERE id = ?", c.UserID).Scan(&firstName, &lastName, &avatarPath); err == nil {
+			msg.SenderName = firstName + " " + lastName
+			if avatarPath != nil {
+				msg.SenderAvatar = *avatarPath
+			}
+		}
+	}
 
-    // Persist message
-    dbMsg := &messages.Message{
-        ID:          uuid.New().String(),
-        SenderID:    msg.SenderID,
-        RecipientID: &msg.RecipientID,
-        Content:     msg.Content,
-        CreatedAt:   time.Now(),
-    }
-    if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
-        log.Printf("Error saving message: %v", err)
-        return
-    }
+	// Persist message
+	dbMsg := &messages.Message{
+		ID:          uuid.New().String(),
+		SenderID:    msg.SenderID,
+		RecipientID: &msg.RecipientID,
+		Content:     msg.Content,
+		CreatedAt:   time.Now(),
+	}
+	if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
+		log.Printf("Error saving message: %v", err)
+		return
+	}
 
-    // Set response fields
-    msg.MessageID = dbMsg.ID
-    msg.Timestamp = time.Now().Unix()
+	// Set response fields
+	msg.MessageID = dbMsg.ID
+	msg.Timestamp = time.Now().Unix()
 
-    // Send to recipient
-    messageBytes, err := json.Marshal(msg)
-    if err != nil {
-        log.Printf("Error marshaling private message: %v", err)
-        return
-    }
-    c.Hub.SendToUser(msg.RecipientID, messageBytes)
+	// Send to recipient
+	messageBytes, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("Error marshaling private message: %v", err)
+		return
+	}
+	c.Hub.SendToUser(msg.RecipientID, messageBytes)
 }
 
 func (c *Client) handleGroupMessage(msg *Message) {
-// Check if user is a member of the group
-isMember, err := c.Hub.GroupRepo.IsMember(msg.GroupID, c.UserID)
-if err != nil || !isMember {
-    log.Printf("User %s is not a member of group %s", c.UserID, msg.GroupID)
-    return
-}
+	// Check if user is a member of the group
+	isMember, err := c.Hub.GroupRepo.IsMember(msg.GroupID, c.UserID)
+	if err != nil || !isMember {
+		log.Printf("User %s is not a member of group %s", c.UserID, msg.GroupID)
+		return
+	}
 
-// Get database connection from MessageRepo to fetch sender info
-// Access the underlying database connection
-var firstName, lastName string
-var avatarPath *string
-query := "SELECT first_name, last_name, avatar_path FROM users WHERE id = ?"
-// Access the database through the MessageRepo
-msgRepo := c.Hub.MessageRepo
-db := msgRepo.GetDB() // We need to add this method to access the db
-err = db.QueryRow(query, c.UserID).Scan(&firstName, &lastName, &avatarPath)
-if err != nil {
-    log.Printf("Error fetching sender info: %v", err)
-    // Continue without sender info rather than failing
-    msg.SenderName = "Unknown"
-    msg.SenderAvatar = ""
-} else {
-    msg.SenderName = firstName + " " + lastName
-    if avatarPath != nil {
-        msg.SenderAvatar = *avatarPath
-    }
-}
+	// Get database connection from MessageRepo to fetch sender info
+	// Access the underlying database connection
+	var firstName, lastName string
+	var avatarPath *string
+	query := "SELECT first_name, last_name, avatar_path FROM users WHERE id = ?"
+	// Access the database through the MessageRepo
+	msgRepo := c.Hub.MessageRepo
+	db := msgRepo.GetDB() // We need to add this method to access the db
+	err = db.QueryRow(query, c.UserID).Scan(&firstName, &lastName, &avatarPath)
+	if err != nil {
+		log.Printf("Error fetching sender info: %v", err)
+		// Continue without sender info rather than failing
+		msg.SenderName = "Unknown"
+		msg.SenderAvatar = ""
+	} else {
+		msg.SenderName = firstName + " " + lastName
+		if avatarPath != nil {
+			msg.SenderAvatar = *avatarPath
+		}
+	}
 
-if grp, err := c.Hub.GroupRepo.GetByID(msg.GroupID); err == nil && grp != nil {
-    msg.GroupName = grp.Name
-    if grp.AvatarPath != nil {
-        msg.GroupAvatar = *grp.AvatarPath
-    }
-    log.Printf("[WS] Enriched group_message: group_id=%s group_name=%s group_avatar=%s", msg.GroupID, msg.GroupName, msg.GroupAvatar)
-}
+	if grp, err := c.Hub.GroupRepo.GetByID(msg.GroupID); err == nil && grp != nil {
+		msg.GroupName = grp.Name
+		if grp.AvatarPath != nil {
+			msg.GroupAvatar = *grp.AvatarPath
+		}
+		log.Printf("[WS] Enriched group_message: group_id=%s group_name=%s group_avatar=%s", msg.GroupID, msg.GroupName, msg.GroupAvatar)
+	}
 
-// Create message in DB first
-dbMsg := &messages.Message{
-    ID:        uuid.New().String(),
-    SenderID:  msg.SenderID,
-    GroupID:   &msg.GroupID,
-    Content:   msg.Content,
-    CreatedAt: time.Now(),
-}
+	// Create message in DB first
+	dbMsg := &messages.Message{
+		ID:        uuid.New().String(),
+		SenderID:  msg.SenderID,
+		GroupID:   &msg.GroupID,
+		Content:   msg.Content,
+		CreatedAt: time.Now(),
+	}
 
-msg.MessageID = dbMsg.ID
-msg.Timestamp = time.Now().Unix()
+	msg.MessageID = dbMsg.ID
+	msg.Timestamp = time.Now().Unix()
 
-if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
-    log.Printf("Error saving group message: %v", err)
-    return
-}
+	if err := c.Hub.MessageRepo.Create(dbMsg); err != nil {
+		log.Printf("Error saving group message: %v", err)
+		return
+	}
 
-// Send to all group members
-messageBytes, err := json.Marshal(msg)
-if err != nil {
-    log.Printf("Error marshaling group message: %v", err)
-    return
-}
-log.Printf("[WS] Sending group_message to group %s (excluding %s): %s", msg.GroupID, c.UserID, string(messageBytes))
-c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
+	// Send to all group members
+	messageBytes, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("Error marshaling group message: %v", err)
+		return
+	}
+	log.Printf("[WS] Sending group_message to group %s (excluding %s): %s", msg.GroupID, c.UserID, string(messageBytes))
+	c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
 }
 
 func (c *Client) handleTyping(msg *Message) {
-    // Forward typing indicator to recipient or group
-    messageBytes, err := json.Marshal(msg)
-    if err != nil {
-        log.Printf("Error marshaling typing message: %v", err)
-        return
-    }
-    
-    // Handle different types of typing indicators
-    switch msg.Type {
-    case "typing":
-        if msg.RecipientID != "" {
-            c.Hub.SendToUser(msg.RecipientID, messageBytes)
-        }
-    case "group_typing":
-        if msg.GroupID != "" {
-            msg.SenderID = c.UserID
-            // Get sender's name from the database if not provided
-            if msg.SenderName == "" {
-                var firstName, lastName string
-                query := "SELECT first_name, last_name FROM users WHERE id = ?"
-                err := c.Hub.MessageRepo.GetDB().QueryRow(query, c.UserID).Scan(&firstName, &lastName)
-                if err == nil {
-                    msg.SenderName = firstName + " " + lastName
-                } else {
-                    msg.SenderName = "Someone"
-                    log.Printf("Error getting user info: %v", err)
-                }
-            }
-            // Re-marshal with updated fields
-            if updatedBytes, err := json.Marshal(msg); err == nil {
-                messageBytes = updatedBytes
-            }
-            c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
-        }
-    }
+	// Forward typing indicator to recipient or group
+	messageBytes, err := json.Marshal(msg)
+	if err != nil {
+		log.Printf("Error marshaling typing message: %v", err)
+		return
+	}
+
+	// Handle different types of typing indicators
+	switch msg.Type {
+	case "typing":
+		if msg.RecipientID != "" {
+			c.Hub.SendToUser(msg.RecipientID, messageBytes)
+		}
+	case "group_typing":
+		if msg.GroupID != "" {
+			msg.SenderID = c.UserID
+			// Get sender's name from the database if not provided
+			if msg.SenderName == "" {
+				var firstName, lastName string
+				query := "SELECT first_name, last_name FROM users WHERE id = ?"
+				err := c.Hub.MessageRepo.GetDB().QueryRow(query, c.UserID).Scan(&firstName, &lastName)
+				if err == nil {
+					msg.SenderName = firstName + " " + lastName
+				} else {
+					msg.SenderName = "Someone"
+					log.Printf("Error getting user info: %v", err)
+				}
+			}
+			// Re-marshal with updated fields
+			if updatedBytes, err := json.Marshal(msg); err == nil {
+				messageBytes = updatedBytes
+			}
+			c.Hub.SendToGroup(msg.GroupID, messageBytes, c.UserID)
+		}
+	}
 }
 
 func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request, userID string) {

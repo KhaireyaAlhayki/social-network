@@ -483,21 +483,29 @@ export default function GroupChatPage() {
           <form onSubmit={sendMessage} className="flex items-center gap-3">
             {/* Hidden file input */}
             <input
+              id="image-upload"
               ref={fileInputRef}
               type="file"
               accept="image/*"
               onChange={handleImageSelect}
               className="hidden"
+              aria-label="Upload an image"
             />
             
             {/* Image upload button */}
             <button
               type="button"
-              onClick={() => fileInputRef.current?.click()}
+              onClick={() => document.getElementById('image-upload')?.click()}
               className="p-2 text-gray-600 hover:text-gray-900 transition-colors"
               disabled={!isConnected}
+              aria-label="Upload an image"
+              aria-controls="image-upload"
+              title="Upload an image"
             >
-              <Image className="w-5 h-5" />
+              <Image 
+                className="w-5 h-5"
+                aria-hidden="true"
+              />
             </button>
             
             {/* Emoji toggle button */}
@@ -508,6 +516,7 @@ export default function GroupChatPage() {
                 showEmojis ? 'text-blue-600' : 'text-gray-600 hover:text-gray-900'
               }`}
               disabled={!isConnected}
+              aria-label={showEmojis ? "Hide emoji picker" : "Show emoji picker"}
             >
               <Smile className="w-5 h-5" />
             </button>
@@ -526,6 +535,7 @@ export default function GroupChatPage() {
               type="submit"
               disabled={(!newMessage.trim() && !selectedImage) || !isConnected}
               className="bg-blue-600 text-white p-2 rounded-full hover:bg-blue-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              aria-label="Send message"
             >
               <Send className="w-5 h-5" />
             </button>

@@ -1,0 +1,25 @@
+import api from '../axios';
+
+export interface RegisterPayload {
+  email: string;
+  password: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+  nickname?: string;
+  about_me?: string;
+  avatar_path?: string;
+}
+
+export async function uploadAvatar(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await api.post('/api/auth/upload-avatar', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  return res.data.file_path as string;
+}
+
+export async function registerUser(payload: RegisterPayload): Promise<void> {
+  await api.post('/api/auth/register', payload);
+}

@@ -101,8 +101,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           }
         })
         .catch(error => {
-          console.error('Failed to fetch message history:', error);
-          // Set empty messages array on error to prevent crash
+          console.error('Error fetching message history:', error);
           setMessages([]);
         });
     }
@@ -122,13 +121,10 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           delete updated[lastMessage.sender_id];
           return updated;
         });
-      }, 2000); // 2 seconds
+      }, 2000);
     }
   }, [lastMessage, currentUser.id, recipient.name]);
 
-
-
-  // Call onMessageActivity when a new message is sent
   const handleSend = () => {
     if (!input.trim() || !isConnected) return;
 
@@ -266,6 +262,13 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     }
   };
 
+  const formatTime = (timestamp: number) => {
+    const date = new Date(timestamp);
+    return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  };
+
+  const isOnline = userStatus[recipient.id] === 'online';
+
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Chat header */}
@@ -284,6 +287,9 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               </span>
             </div>
           )}
+          <div className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${
+            isOnline ? 'bg-green-500' : 'bg-gray-400'
+          }`} />
         </div>
         <div>
           <div className="flex items-center gap-2">
@@ -296,6 +302,9 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               </span>
             )}
           </div>
+          <p className="text-xs text-gray-500">
+            {isOnline ? 'Online' : 'Offline'}
+          </p>
         </div>
       </div>
 
@@ -334,10 +343,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
                     ? 'text-blue-100' 
                     : 'text-gray-500'
                 }`}>
-                  {new Date(msg.timestamp).toLocaleTimeString([], { 
-                    hour: '2-digit', 
-                    minute: '2-digit' 
-                  })}
+                  {formatTime(msg.timestamp)}
                 </p>
               </div>
             </div>

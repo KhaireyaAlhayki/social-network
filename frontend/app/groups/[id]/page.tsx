@@ -849,47 +849,62 @@ export default function GroupDetailPage({
                   </form>
                 </div>
                 {/* Posts Feed */}
-                <div className="bg-white rounded-lg shadow-sm border border-gray-200">
-                  <div className="p-6 border-b border-gray-200">
-                    <h3 className="text-lg font-medium text-gray-900">Group Posts</h3>
-                  </div>
+                <div className="card card-hover p-8 mb-8">
+                  <h2 className="text-2xl font-bold text-gray-900 mb-6">Group Posts</h2>
                   
                   {feedLoading ? (
-                    <div className="p-8 text-center">
-                      <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mx-auto"></div>
-                      <p className="text-gray-500 mt-2">Loading posts...</p>
+                    <div className="text-center py-12">
+                      <div className="loading-spinner w-12 h-12 mx-auto mb-4"></div>
+                      <p className="text-lg text-neutral-600">Loading posts...</p>
                     </div>
                   ) : posts.length === 0 ? (
-                    <div className="p-8 text-center text-gray-500">
-                      <MessageCircle className="w-12 h-12 mx-auto mb-4 text-gray-300" />
-                      <p>No posts yet. Be the first to post!</p>
+                    <div className="text-center py-12">
+                      <div className="w-16 h-16 mx-auto bg-neutral-100 rounded-full flex items-center justify-center mb-4">
+                        <svg className="w-8 h-8 text-neutral-400" fill="currentColor" viewBox="0 0 20 20">
+                          <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                        </svg>
+                      </div>
+                      <h3 className="text-lg font-medium text-neutral-800 mb-2">No posts yet</h3>
+                      <p className="text-neutral-600">Be the first to share something!</p>
                     </div>
                   ) : (
-                    <div className="space-y-4 p-6">
-                      {posts.map((post) => (
-                        <div key={post.id} className="card p-6 mb-4">
-                          <Link href={`/posts/${post.id}?groupId=${groupId}`} className="block cursor-pointer" style={{ textDecoration: 'none', color: 'inherit' }}>
-                            <div className="flex items-center space-x-3 mb-4">
-                              <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                    <div className="space-y-6">
+                      {posts.map((post, index) => (
+                        <div key={post.id} className="card card-hover p-6 mb-6 animate-fade-in" style={{ animationDelay: `${index * 0.1}s` }}>
+                          <Link href={`/posts/${post.id}?groupId=${groupId}`} className="block" style={{ textDecoration: 'none', color: 'inherit' }}>
+                            <div className="flex items-center space-x-4 mb-4">
+                              <div className="avatar avatar-md overflow-hidden">
                                 {post.user && post.user.avatar_path ? (
                                   <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
                                 ) : (
-                                  <User className="h-5 w-5 text-gray-600" />
+                                  <div className="w-full h-full bg-gradient-to-br from-neutral-400 to-neutral-500 flex items-center justify-center">
+                                    <User className="h-5 w-5 text-white" />
+                                  </div>
                                 )}
                               </div>
                               <div>
-                                <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
-                                <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
+                                <h4 className="font-medium text-neutral-900 text-base">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
+                                <p className="text-xs text-neutral-500">{new Date(post.created_at).toLocaleString()}</p>
                               </div>
                             </div>
-                            <p className="text-gray-800 mb-2">{post.content}</p>
+                            <p className="text-neutral-800 mb-4 text-base leading-relaxed">{post.content}</p>
                             {post.image_path && (
-                              <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
+                              <img 
+                                src={`http://localhost:8080${post.image_path}`} 
+                                alt="Post" 
+                                className="max-w-full rounded-xl border shadow-soft mb-4" 
+                              />
                             )}
                           </Link>
-                          <div className="flex justify-end mt-2">
-                            <Link href={`/posts/${post.id}?groupId=${groupId}`} className="flex items-center space-x-1 text-blue-500 hover:underline">
-                              <MessageCircle className="h-5 w-5" />
+                          <div className="flex items-center justify-between mt-4">
+                            <div className="badge badge-primary">
+                              {groupId ? '👥 Group Post' : '🌍 Public'}
+                            </div>
+                            <Link 
+                              href={`/posts/${post.id}?groupId=${groupId}`}
+                              className="btn btn-ghost btn-sm"
+                            >
+                              <MessageCircle className="h-4 w-4 mr-2" />
                               <span>Comment{post.comment_count === 1 ? '' : 's'} ({post.comment_count ?? 0})</span>
                             </Link>
                           </div>
@@ -1425,15 +1440,19 @@ export default function GroupDetailPage({
                 </div>
 
                 <div>
-                  <label className="block text-sm font-medium text-gray-700 mb-2">
-                    Choose new avatar
-                  </label>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    onChange={handleAvatarSelect}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                  />
+                  <div>
+                    <label htmlFor="avatar-upload" className="block text-sm font-medium text-gray-700 mb-2">
+                      Choose new avatar
+                    </label>
+                    <input
+                      id="avatar-upload"
+                      type="file"
+                      accept="image/*"
+                      onChange={handleAvatarSelect}
+                      aria-label="Choose a new avatar image"
+                      className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                    />
+                  </div>
                   <p className="text-xs text-gray-500 mt-1">Max size: 10MB</p>
                 </div>
 

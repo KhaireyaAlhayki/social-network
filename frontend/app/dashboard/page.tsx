@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import Link from 'next/link';
 import api from '../../lib/axios';
 import toast from 'react-hot-toast';
 import { User, MessageCircle, Users, Bell, Calendar, Settings, Home, UserPlus, Plus, Paperclip, X, Smile, LogOut } from 'lucide-react';
@@ -72,13 +73,43 @@ function DashboardContent() {
   const router = useRouter();
   const [selectedPage, setSelectedPage] = useState<'home' | 'profile' | 'people' | 'groups' | 'user_profile'>('home');
 
-  // Check for tab parameter in URL to set initial page
+  // Check for tab parameter in URL to set initial page and sync with URL
   useEffect(() => {
     const tab = searchParams.get('tab');
     if (tab === 'groups') {
       setSelectedPage('groups');
+    } else if (tab === 'people') {
+      setSelectedPage('people');
+    } else if (tab === 'profile') {
+      setSelectedPage('profile');
+    } else {
+      setSelectedPage('home');
+      // If no tab is specified, update URL to show home tab
+      if (!tab) {
+        router.replace('/dashboard?tab=home');
+      }
     }
-  }, [searchParams]);
+  }, [searchParams, router]);
+
+  // Handle browser back/forward navigation
+  useEffect(() => {
+    const handlePopState = () => {
+      const urlParams = new URLSearchParams(window.location.search);
+      const tab = urlParams.get('tab');
+      if (tab === 'groups') {
+        setSelectedPage('groups');
+      } else if (tab === 'people') {
+        setSelectedPage('people');
+      } else if (tab === 'profile') {
+        setSelectedPage('profile');
+      } else {
+        setSelectedPage('home');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
   const [postContent, setPostContent] = useState('');
   const [postImage, setPostImage] = useState<File | null>(null);
@@ -193,6 +224,33 @@ function DashboardContent() {
       window.removeEventListener('removeNotification', handleRemoveNotification as any);
     };
   }, []);
+
+  // Handle WebSocket messages for real-time updates
+  useEffect(() => {
+    if (!lastMessage) return;
+
+    try {
+      const message = lastMessage;
+      console.log('[Dashboard] WebSocket message received:', message);
+
+      // Handle new post
+      if (message.type === 'new_post') {
+        console.log('[Dashboard] New post received:', message.data);
+        
+        // Update posts without fetching
+        setPosts(prevPosts => {
+          // Check if post already exists to prevent duplicates
+          const postExists = prevPosts.some(post => post.id === message.data.id);
+          if (postExists) return prevPosts;
+          
+          // Add the new post at the beginning of the posts array
+          return [message.data, ...prevPosts];
+        });
+      }
+    } catch (error) {
+      console.error('Error processing WebSocket message:', error);
+    }
+  }, [lastMessage]);
 
   // Handle URL parameters for group selection
   useEffect(() => {
@@ -613,15 +671,7 @@ function DashboardContent() {
   }, [lastMessage, user]);
 
   // Auto-refresh posts every 10 seconds for smooth updates
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (selectedPage === 'home') {
-        fetchPosts();
-      }
-    }, 10000); // 10 seconds
-
-    return () => clearInterval(interval);
-  }, [selectedPage]);
+  // Posts will be loaded when the component mounts and when the user manually refreshes
 
   // Close notifications dropdown when clicking outside
   useEffect(() => {
@@ -660,12 +710,29 @@ function DashboardContent() {
   }, [privacy, user]);
 
   const fetchPosts = async () => {
-    setFeedLoading(true);
-    try { // TODO: add pagination api/all-posts
-      const res = await api.get('/api/posts', { withCredentials: true });
-      setPosts(res.data);
-    } catch {
-      setPosts([]);
+    if (posts.length === 0) {
+      // Only show loading if we don't have any posts yet
+      setFeedLoading(true);
+    }
+    
+    try {
+      const res = await api.get('/api/posts', { 
+        params: { 
+          sort: 'newest',
+          limit: 20
+        },
+        withCredentials: true 
+      });
+      
+      // Only update if we got new posts
+      setPosts(prevPosts => {
+        const existingIds = new Set(prevPosts.map(p => p.id));
+        const newPosts = res.data.filter((post: any) => !existingIds.has(post.id));
+        return [...newPosts, ...prevPosts];
+      });
+    } catch (error) {
+      console.error('Error fetching posts:', error);
+      toast.error('Failed to load posts');
     } finally {
       setFeedLoading(false);
     }
@@ -723,57 +790,69 @@ function DashboardContent() {
       router.push('/login');
       toast.success('Logged out successfully');
     } catch (error) {
+      console.error('Logout error:', error);
       toast.error('Failed to logout');
     }
   };
 
-  const handlePostSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!postContent.trim() || !user) return;
     setSubmitting(true);
 
-    // Create optimistic post
-    const optimisticId = 'temp-' + Date.now();
-    const now = new Date();
+    const optimisticId = `temp-${Date.now()}`;
     const optimisticPost = {
       id: optimisticId,
-      user_id: user!.id,
+      user_id: user.id,
       content: postContent,
-      image_path: postImage ? URL.createObjectURL(postImage) : null, // Show preview for optimistic
       privacy,
-      created_at: now.toISOString(),
-      updated_at: now.toISOString(),
+      created_at: new Date().toISOString(),
       user: {
-        id: user!.id,
-        first_name: user!.first_name,
-        last_name: user!.last_name,
-        avatar_path: user!.avatar_path,
+        id: user.id,
+        first_name: user.first_name,
+        last_name: user.last_name,
+        avatar_path: user.avatar_path,
       },
+      _isOptimistic: true,
     };
-    setPosts(prev => [optimisticPost, ...((prev ?? []))]);
 
+    // Optimistically add the post
+    setPosts(prev => [optimisticPost, ...(prev || [])]);
+    setPostContent('');
+    setPostImage(null);
+    setPrivacy('public');
+    setAllowedFollowers([]);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    
     try {
       const formData = new FormData();
-      formData.append('content', postContent);
-      formData.append('privacy', privacy);
-      if (postImage) formData.append('image', postImage);
-      if (privacy === 'private') {
-        allowedFollowers.forEach(fid => formData.append('allowed_followers', fid));
+      formData.append('content', optimisticPost.content);
+      formData.append('privacy', optimisticPost.privacy);
+      
+      if (postImage) {
+        formData.append('image', postImage);
       }
-      await api.post('/api/posts', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-        withCredentials: true, // Ensure cookies/session are sent
+      
+      if (privacy === 'private' && allowedFollowers.length > 0) {
+        allowedFollowers.forEach(id => {
+          formData.append('allowed_followers[]', id);
+        });
+      }
+
+      // Don't wait for the response - let WebSocket handle the update
+      api.post('/api/posts', formData, {
+        headers: {
+          'Content-Type': 'multipart/form-data',
+        },
+      }).catch(err => {
+        // Remove the optimistic post on error
+        setPosts(prev => (prev || []).filter(p => p.id !== optimisticId));
+        toast.error(err.response?.data?.error || 'Failed to create post');
       });
-      toast.success('Post created!');
-      setPostContent('');
-      setPostImage(null);
-      setPrivacy('public');
-      setAllowedFollowers([]);
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      fetchPosts(); // Refresh feed with real data
     } catch (err: any) {
-      // Remove optimistic post
-      setPosts(prev => (prev ?? []).filter(p => p.id !== optimisticId));
-      toast.error(err.response?.data?.error || 'Failed to create post');
+      // Remove the optimistic post on error
+      setPosts(prev => (prev || []).filter(p => p.id !== optimisticId));
+      toast.error('Failed to create post');
     } finally {
       setSubmitting(false);
     }
@@ -923,26 +1002,39 @@ if (!user) {
 }
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-gradient-to-br from-neutral-50 via-white to-primary-50/30">
       {/* Header */}
-      <header className="bg-white shadow-sm border-b">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <header className="backdrop-blur-custom border-b border-neutral-200/50 sticky top-0 z-50">
+        <div className="container-custom">
           <div className="flex justify-between items-center h-16">
-            <div className="flex items-center">
-              <h1 className="text-xl font-semibold text-gray-900">Social Network</h1>
+            <div className="flex items-center space-x-4">
+              <Link href="/dashboard?tab=home" className="flex items-center space-x-3 group" aria-label="Go to Home">
+                <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-secondary-500 rounded-xl shadow-lg flex items-center justify-center group-hover:scale-105 transition-transform">
+                  <svg className="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 20 20">
+                    <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
+                  </svg>
+                </div>
+                <h1 className="gradient-text font-display font-bold text-xl">
+                  Social
+                </h1>
+              </Link>
             </div>
             
             <div className="flex items-center space-x-4">
               <div className="relative" ref={notificationDropdownRef}>
                 <button 
                   onClick={() => setShowNotifications(!showNotifications)}
-                  className={`p-2 relative ${showNotifications ? 'text-blue-500' : 'text-gray-400 hover:text-gray-500'}`}
+                  className={`p-3 relative rounded-xl transition-all duration-200 ${
+                    showNotifications 
+                      ? 'text-primary-600 bg-primary-50/80' 
+                      : 'text-neutral-600 hover:text-primary-600 hover:bg-primary-50/50'
+                  }`}
                   title="Notifications"
                   aria-label="Notifications"
                 >
-                  <Bell className="h-6 w-6" />
+                  <Bell className="h-5 w-5" />
                   {unreadNotificationCount > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                    <span className="absolute -top-1 -right-1 bg-error-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium animate-pulse">
                       {unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}
                     </span>
                   )}
@@ -950,14 +1042,14 @@ if (!user) {
                 
                 {/* Notifications Dropdown */}
                 {showNotifications && (
-                  <div className="absolute right-0 mt-2 w-80 bg-white rounded-lg shadow-lg border border-gray-200 z-50 max-h-96 overflow-hidden">
-                    <div className="p-4 border-b border-gray-200">
+                  <div className="absolute right-0 mt-2 w-80 card card-hover border-0 shadow-large z-50 max-h-96 overflow-hidden animate-slide-down">
+                    <div className="p-4 border-b border-neutral-200/50">
                       <div className="flex items-center justify-between">
-                        <h3 className="text-lg font-semibold text-gray-900">Notifications</h3>
+                        <h3 className="text-lg font-semibold text-neutral-800">Notifications</h3>
                         {unreadNotificationCount > 0 && (
                           <button
                             onClick={markAllNotificationsAsRead}
-                            className="text-sm text-blue-600 hover:text-blue-800"
+                            className="text-sm text-primary-600 hover:text-primary-800 font-medium"
                           >
                             Mark all read
                           </button>
@@ -967,9 +1059,10 @@ if (!user) {
                     
                     <div className="max-h-80 overflow-y-auto">
                       {notifications.length === 0 ? (
-                        <div className="p-4 text-center text-gray-500">
-                          <Bell className="h-8 w-8 mx-auto mb-2 text-gray-300" />
-                          <p>No notifications yet</p>
+                        <div className="p-8 text-center text-neutral-500">
+                          <Bell className="h-12 w-12 mx-auto mb-3 text-neutral-300" />
+                          <p className="font-medium">No notifications yet</p>
+                          <p className="text-sm">We'll notify you when something happens!</p>
                         </div>
                       ) : (
                         notifications.map((notification) => {
@@ -989,6 +1082,7 @@ if (!user) {
                                 if (notification.related_id) {
                                   setSelectedPage('groups');
                                   setSelectedGroupId(notification.related_id);
+                                  router.push('/dashboard?tab=groups');
                                   // Set active tab to events after navigation
                                   setTimeout(() => {
                                     const eventsTab = document.querySelector('[data-tab="events"]') as HTMLElement;
@@ -1001,6 +1095,7 @@ if (!user) {
                               case 'group_invitation':
                                 // Navigate to groups page invitations tab
                                 setSelectedPage('groups');
+                                router.push('/dashboard?tab=groups');
                                 // Set active tab to invitations after navigation
                                 setTimeout(() => {
                                   const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
@@ -1012,6 +1107,7 @@ if (!user) {
                               case 'group_join_request':
                                 // Navigate to groups page invitations tab
                                 setSelectedPage('groups');
+                                router.push('/dashboard?tab=groups');
                                 // Set active tab to invitations after navigation
                                 setTimeout(() => {
                                   const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
@@ -1024,12 +1120,14 @@ if (!user) {
                                 if (notification.related_id) {
                                   setSelectedPage('groups');
                                   setSelectedGroupId(notification.related_id);
+                                  router.push('/dashboard?tab=groups');
                                 }
                                 break;
                                 
                               case 'follow_request':
                                 // Navigate to profile page where follow requests appear
                                 setSelectedPage('profile');
+                                router.push('/dashboard?tab=profile');
                                 break;
                                 
                               case 'new_follower':
@@ -1072,26 +1170,26 @@ if (!user) {
                           <div
                             key={notification.id}
                             onClick={handleNotificationClick}
-                            className={`p-4 border-b border-gray-100 cursor-pointer hover:bg-gray-50 transition-colors ${
-                              !notification.is_read ? 'bg-blue-50' : ''
+                            className={`p-4 border-b border-neutral-100/50 cursor-pointer hover:bg-neutral-50/50 transition-all duration-200 ${
+                              !notification.is_read ? 'bg-primary-50/30 border-l-4 border-l-primary-500' : ''
                             }`}
                           >
                             <div className="flex items-start space-x-3">
                               <div className={`flex-shrink-0 w-2 h-2 rounded-full mt-2 ${
-                                !notification.is_read ? 'bg-blue-500' : 'bg-gray-300'
+                                !notification.is_read ? 'bg-primary-500' : 'bg-neutral-300'
                               }`} />
                               <div className="flex-1 min-w-0">
                                 <p className={`text-sm font-medium ${
-                                  !notification.is_read ? 'text-gray-900' : 'text-gray-600'
+                                  !notification.is_read ? 'text-neutral-900' : 'text-neutral-600'
                                 }`}>
                                   {notification.title}
                                 </p>
                                 <p className={`text-sm mt-1 ${
-                                  !notification.is_read ? 'text-gray-700' : 'text-gray-500'
+                                  !notification.is_read ? 'text-neutral-700' : 'text-neutral-500'
                                 }`}>
                                   {notification.content}
                                 </p>
-                                <p className="text-xs text-gray-400 mt-1">
+                                <p className="text-xs text-neutral-400 mt-2">
                                   {new Date(notification.created_at).toLocaleDateString()} at{' '}
                                   {new Date(notification.created_at).toLocaleTimeString([], {
                                     hour: '2-digit',
@@ -1108,6 +1206,7 @@ if (!user) {
                   </div>
                 )}
               </div>
+              
               <button 
                     onClick={() => {
                       setChatState({
@@ -1117,41 +1216,46 @@ if (!user) {
                         chatType: 'private'
                       });
                     }}
-                    className={`p-2 relative ${chatState.isOpen ? 'text-blue-500' : 'text-gray-400 hover:text-gray-500'}`}
+                className={`p-3 relative rounded-xl transition-all duration-200 ${
+                  chatState.isOpen 
+                    ? 'text-primary-600 bg-primary-50/80' 
+                    : 'text-neutral-600 hover:text-primary-600 hover:bg-primary-50/50'
+                }`}
                     title="Messages"
                     aria-label="Messages"
                   >
-                    <MessageCircle className="h-6 w-6" />
+                <MessageCircle className="h-5 w-5" />
                     {totalUnreadCount > 0 && (
-                      <span className="absolute -top-1 -right-1 bg-blue-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
+                  <span className="absolute -top-1 -right-1 bg-primary-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium animate-pulse">
                         {totalUnreadCount > 99 ? '99+' : totalUnreadCount}
                       </span>
                     )}
                   </button>
+              
               <div className="flex items-center space-x-3">
-                <div className="flex items-center space-x-2">
+                <div className="flex items-center space-x-3 p-2 rounded-xl hover:bg-neutral-100/50 transition-all duration-200 cursor-pointer" onClick={() => {
+                  setSelectedPage('profile');
+                  router.push('/dashboard?tab=profile');
+                }}>
                   {user.avatar_path ? (
                     <img
                       src={getAvatarUrl(user.avatar_path)}
                       alt={`${user.first_name} ${user.last_name}`}
-                      className="h-8 w-8 rounded-full cursor-pointer"
-                      onClick={() => setSelectedPage('profile')}
+                      className="avatar avatar-md hover-lift"
                     />
                   ) : (
-                    <div
-                      className="h-8 w-8 rounded-full bg-primary-600 flex items-center justify-center cursor-pointer"
-                      onClick={() => setSelectedPage('profile')}
-                    >
-                      <User className="h-4 w-4 text-white" />
+                    <div className="avatar avatar-md bg-gradient-to-br from-primary-500 to-secondary-500 flex items-center justify-center hover-lift">
+                      <User className="h-6 w-6 text-white" />
                     </div>
                   )}
-                  <span className="text-sm font-medium text-gray-700">
+                  <span className="text-sm font-medium text-neutral-700 hidden md:block">
                     {user.first_name} {user.last_name}
                   </span>
                 </div>
+                
                 <button
                   onClick={handleLogout}
-                  className="p-2 text-gray-400 hover:text-gray-500"
+                  className="p-2 text-neutral-500 hover:text-error-600 hover:bg-error-50/50 rounded-xl transition-all duration-200"
                   title="Logout"
                   aria-label="Logout"
                 >
@@ -1164,33 +1268,45 @@ if (!user) {
       </header>
 
       {/* Navigation */}
-      <nav className="bg-white shadow-sm border-b sticky top-0 z-40">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex space-x-8">
+      <nav className="backdrop-blur-custom border-b border-neutral-200/50 sticky top-16 z-40">
+        <div className="container-custom">
+          <div className="flex space-x-1">
             <button
-              onClick={() => setSelectedPage('home')}
-              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'home' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              onClick={() => {
+                setSelectedPage('home');
+                router.push('/dashboard?tab=home');
+              }}
+              className={`nav-link ${selectedPage === 'home' ? 'nav-link-active' : ''}`}
             >
               <Home className="h-5 w-5" />
               <span>Home</span>
             </button>
             <button
-              onClick={() => setSelectedPage('people')}
-              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'people' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              onClick={() => {
+                setSelectedPage('people');
+                router.push('/dashboard?tab=people');
+              }}
+              className={`nav-link ${selectedPage === 'people' ? 'nav-link-active' : ''}`}
             >
               <Users className="h-5 w-5" />
               <span>People</span>
             </button>
             <button
-              onClick={() => setSelectedPage('groups')}
-              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'groups' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              onClick={() => {
+                setSelectedPage('groups');
+                router.push('/dashboard?tab=groups');
+              }}
+              className={`nav-link ${selectedPage === 'groups' ? 'nav-link-active' : ''}`}
             >
               <Users className="h-5 w-5" />
               <span>Groups</span>
             </button>
             <button
-              onClick={() => setSelectedPage('profile')}
-              className={`flex items-center space-x-2 py-4 px-1 border-b-2 ${selectedPage === 'profile' ? 'border-primary-500 text-primary-600' : 'border-transparent text-gray-500 hover:text-gray-700 hover:border-gray-300'}`}
+              onClick={() => {
+                setSelectedPage('profile');
+                router.push('/dashboard?tab=profile');
+              }}
+              className={`nav-link ${selectedPage === 'profile' ? 'nav-link-active' : ''}`}
             >
               <User className="h-5 w-5" />
               <span>Profile</span>
@@ -1200,10 +1316,14 @@ if (!user) {
       </nav>
 
       {/* Main Content */}
-      <main className="max-w-7xl mx-auto py-6 sm:px-6 lg:px-8">
+      <main className="container-custom py-6">
         <div className="px-4 py-6 sm:px-0">
           {selectedPage === 'user_profile' && selectedUserProfileId ? (
-            <UserProfilePage userId={selectedUserProfileId} onBack={() => { setSelectedUserProfileId(null); setSelectedPage('home'); }} />
+            <UserProfilePage userId={selectedUserProfileId} onBack={() => { 
+              setSelectedUserProfileId(null); 
+              setSelectedPage('home');
+              router.push('/dashboard?tab=home');
+            }} />
           ) : selectedPage === 'profile' ? (
             <ProfilePage />
           ) : selectedPage === 'people' ? (
@@ -1212,13 +1332,16 @@ if (!user) {
             selectedGroupId ? (
               <div>
                 <button
-                  onClick={() => setSelectedGroupId(null)}
-                  className="mb-4 flex items-center text-gray-600 hover:text-gray-800 transition-colors"
+                  onClick={() => {
+                    setSelectedGroupId(null);
+                    router.push('/dashboard?tab=groups');
+                  }}
+                  className="mb-6 flex items-center text-neutral-600 hover:text-neutral-800 transition-colors group"
                 >
-                  <svg className="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <svg className="w-5 h-5 mr-2 group-hover:-translate-x-1 transition-transform" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
                   </svg>
-                  Back to Groups
+                  <span className="font-medium">Back to Groups</span>
                 </button>
                 <GroupDetailPage 
                   groupId={selectedGroupId} 
@@ -1230,38 +1353,21 @@ if (!user) {
               <GroupsPage onGroupSelect={setSelectedGroupId} />
             )
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-              {/* Left Sidebar */}
-              <div className="lg:col-span-1">
-                <div className="card p-6">
-                  <h3 className="text-lg font-medium text-gray-900 mb-4">Quick Actions</h3>
-                  <div className="space-y-3">
-                    <button className="w-full btn btn-primary">
-                      Create Post
-                    </button>
-                    <button className="w-full btn btn-outline">
-                      Create Group
-                    </button>
-                    <button className="w-full btn btn-outline">
-                      Find People
-                    </button>
-                  </div>
-                </div>
-              </div>
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               {/* Main Feed */}
               <div className="lg:col-span-2">
-                <div className="card p-6 mb-6 bg-white shadow-lg rounded-xl border border-gray-100">
-                  <form onSubmit={handlePostSubmit} encType="multipart/form-data" className="space-y-6">
-                    <div className="flex items-center space-x-3 mb-4">
+                <div className="card card-hover p-8 mb-8 animate-fade-in">
+                  <form onSubmit={handleSubmit} encType="multipart/form-data" className="space-y-6">
+                    <div className="flex items-center space-x-4 mb-6">
                       {user.avatar_path ? (
                         <img
                           src={getAvatarUrl(user.avatar_path)}
                           alt={`${user.first_name} ${user.last_name}`}
-                          className="h-12 w-12 rounded-full border-2 border-primary-200 shadow-sm object-cover"
+                          className="avatar avatar-lg border-2 border-primary-200 shadow-soft"
                         />
                       ) : (
-                        <div className="h-12 w-12 rounded-full bg-primary-600 flex items-center justify-center">
-                          <User className="h-6 w-6 text-white" />
+                        <div className="avatar avatar-lg bg-gradient-to-br from-primary-500 to-secondary-500 flex items-center justify-center shadow-soft">
+                          <User className="h-8 w-8 text-white" />
                         </div>
                       )}
                       <div className="flex-1">
@@ -1269,22 +1375,23 @@ if (!user) {
                         <textarea
                           id="post-content"
                           placeholder="What's on your mind?"
-                          className="input resize-none w-full min-h-[60px] border border-gray-300 rounded-lg px-4 py-2 focus:ring-2 focus:ring-primary-300 focus:border-primary-400 transition text-base bg-gray-50 shadow-sm"
+                          className="input resize-none w-full min-h-[80px] text-base"
                           rows={3}
                           value={postContent}
                           onChange={e => setPostContent(e.target.value)}
                         />
                       </div>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-3">
-                      <div className="flex flex-col space-y-2">
-                        <label htmlFor="post-image" className="text-sm font-medium">Add Photo or GIF:</label>
+                    
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
+                      <div className="form-group">
+                        <label htmlFor="post-image" className="form-label">Add Photo or GIF:</label>
                         <input
                           id="post-image"
                           type="file"
                           accept="image/*,image/gif"
                           ref={fileInputRef}
-                          className="block w-full text-sm text-gray-700 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 transition"
+                          className="input cursor-pointer file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-primary-50 file:text-primary-700 hover:file:bg-primary-100 transition"
                           onChange={e => {
                             if (e.target.files && e.target.files[0]) {
                               setPostImage(e.target.files[0]);
@@ -1294,11 +1401,11 @@ if (!user) {
                           }}
                         />
                         {postImage && (
-                          <div className="flex items-center space-x-2 mt-1">
-                            <span className="text-xs text-gray-500">{postImage.name}</span>
+                          <div className="flex items-center space-x-3 mt-3 p-3 bg-neutral-50 rounded-xl border border-neutral-200">
+                            <span className="text-sm text-neutral-600 flex-1">{postImage.name}</span>
                             <button
                               type="button"
-                              className="px-2 py-1 bg-red-100 text-red-600 rounded hover:bg-red-200"
+                              className="btn btn-error btn-sm"
                               onClick={() => {
                                 setPostImage(null);
                                 if (fileInputRef.current) fileInputRef.current.value = '';
@@ -1309,13 +1416,15 @@ if (!user) {
                           </div>
                         )}
                       </div>
-                      <div className="flex flex-col space-y-2">
-                        <span className="text-sm font-semibold text-gray-700">Privacy & Allowed Followers</span>
-                      <div className="flex items-center space-x-2">
+                      
+                      <div className="form-group">
+                        <span className="form-label">Privacy & Allowed Followers</span>
+                        <div className="space-y-3">
+                          <div className="flex items-center space-x-3">
                         <label htmlFor="privacy-select" className="text-sm font-medium">Privacy:</label>
                         <select
                           id="privacy-select"
-                            className="input border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-primary-300 focus:border-primary-400 transition text-sm bg-gray-50 shadow-sm"
+                              className="input text-sm"
                           value={privacy}
                           onChange={e => setPrivacy(e.target.value as any)}
                         >
@@ -1324,36 +1433,45 @@ if (!user) {
                           <option value="private">Private (Selected Followers)</option>
                         </select>
                       </div>
+                          
                         {privacy === 'almost_private' && (
-                          <div className="mt-1 text-xs text-blue-700 bg-blue-50 border border-blue-100 rounded px-3 py-2">
+                            <div className="p-3 bg-primary-50 border border-primary-200 rounded-xl">
+                              <p className="text-sm text-primary-700">
                             Only your followers <b>(and you)</b> will be able to see this post.
+                              </p>
                           </div>
                         )}
+                          
                       {privacy === 'private' && (
-                          <div className="flex flex-col mt-2">
-                            <label htmlFor="allowed-followers-select" className="text-sm font-medium mb-1">Allowed Followers:</label>
+                            <div className="space-y-3">
+                              <label className="text-sm font-medium">Allowed Followers:</label>
                             {(followers ?? []).length === 0 ? (
-                              <div className="flex flex-col items-start bg-yellow-50 border border-yellow-200 rounded p-3 mb-2">
-                                <span className="text-sm text-yellow-800 mb-2">You have no followers yet. Go to the People page to find and follow users!</span>
+                                <div className="p-4 bg-warning-50 border border-warning-200 rounded-xl">
+                                  <p className="text-sm text-warning-800 mb-3">
+                                    You have no followers yet. Go to the People page to find and follow users!
+                                  </p>
                                 <button
                                   type="button"
-                                  className="inline-block px-4 py-2 bg-primary-600 text-white rounded hover:bg-primary-700 transition text-sm font-medium"
-                                  onClick={() => setSelectedPage('people')}
+                                    className="btn btn-warning btn-sm"
+                                  onClick={() => {
+                                    setSelectedPage('people');
+                                    router.push('/dashboard?tab=people');
+                                  }}
                                 >
                                   Go to People
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex-1">
+                                <div className="space-y-3">
                                 {/* Selected followers as chips */}
-                                <div className="flex flex-wrap gap-2 mb-2">
+                                  <div className="flex flex-wrap gap-2">
                                   {allowedFollowers.length === 0 && (
-                                    <span className="text-xs text-gray-400">No followers selected</span>
+                                      <span className="text-sm text-neutral-400">No followers selected</span>
                                   )}
                                   {(followers ?? [])
                                     .filter(f => allowedFollowers.includes(f.follower.id))
                                     .map(f => (
-                                      <span key={f.follower.id} className="flex items-center bg-primary-100 text-primary-700 rounded-full px-3 py-1 text-xs font-medium shadow hover:bg-primary-200 transition">
+                                        <span key={f.follower.id} className="flex items-center bg-primary-100 text-primary-700 rounded-full px-3 py-1 text-sm font-medium shadow-sm hover:bg-primary-200 transition">
                                         {f.follower.avatar_path ? (
                                           <img src={`http://localhost:8080${f.follower.avatar_path}`} alt={f.follower.first_name} className="w-5 h-5 rounded-full mr-2" />
                                         ) : (
@@ -1365,7 +1483,7 @@ if (!user) {
                                         <button
                                           type="button"
                                           aria-label={`Remove ${f.follower.first_name} ${f.follower.last_name}`}
-                                          className="ml-2 text-primary-500 hover:text-red-500 focus:outline-none"
+                                            className="ml-2 text-primary-500 hover:text-error-500 focus:outline-none transition-colors"
                                           onClick={() => setAllowedFollowers(allowedFollowers.filter(id => id !== f.follower.id))}
                                         >
                                           &times;
@@ -1373,18 +1491,19 @@ if (!user) {
                                       </span>
                                     ))}
                                 </div>
+                                  
                                 {/* Clickable followers list */}
-                                <div className="space-y-2 max-h-40 overflow-y-auto border border-gray-300 rounded-lg p-2 bg-gray-50">
+                                  <div className="max-h-40 overflow-y-auto border border-neutral-200 rounded-xl p-3 bg-neutral-50 space-y-2">
                                   {(followers ?? []).map(f => {
                                     const isSelected = allowedFollowers.includes(f.follower.id);
                                     return (
                                       <button
                                         key={f.follower.id}
                                         type="button"
-                                        className={`w-full flex items-center space-x-3 p-2 rounded-lg transition-all ${
+                                          className={`w-full flex items-center space-x-3 p-3 rounded-lg transition-all ${
                                           isSelected 
                                             ? 'bg-primary-100 border border-primary-300 text-primary-700' 
-                                            : 'bg-white border border-gray-200 text-gray-700 hover:bg-gray-50 hover:border-gray-300'
+                                              : 'bg-white border border-neutral-200 text-neutral-700 hover:bg-neutral-100 hover:border-neutral-300'
                                         }`}
                                         onClick={() => {
                                           if (isSelected) {
@@ -1411,72 +1530,101 @@ if (!user) {
                                     );
                                   })}
                                 </div>
-                                <div className="text-xs text-gray-500 mt-1">Click on a follower to select/deselect them for this private post.</div>
+                                  <p className="text-xs text-neutral-500">Click on a follower to select/deselect them for this private post.</p>
                               </div>
                           )}
                         </div>
                       )}
                       </div>
                     </div>
+                    </div>
+                    
                     {/* Image preview */}
                     {postImage && (
-                      <div className="mb-3">
+                      <div className="mb-6">
                         <img
                           src={URL.createObjectURL(postImage)}
                           alt="Preview"
-                          className="max-w-xs max-h-60 rounded border shadow"
+                          className="max-w-xs max-h-60 rounded-xl border shadow-soft"
                         />
                       </div>
                     )}
+                    
                     <div className="flex justify-end">
                       <button
                         type="submit"
-                        className="btn btn-primary bg-gradient-to-r from-primary-500 to-primary-700 text-white font-semibold px-6 py-2 rounded-lg shadow hover:from-primary-600 hover:to-primary-800 focus:outline-none focus:ring-2 focus:ring-primary-400 transition disabled:opacity-50 disabled:cursor-not-allowed"
+                        className="btn btn-primary"
                         disabled={submitting || (!postContent && !postImage)}
                       >
-                        {submitting ? 'Posting...' : 'Post'}
+                        {submitting ? (
+                          <div className="flex items-center gap-2">
+                            <div className="loading-spinner w-5 h-5"></div>
+                            Posting...
+                          </div>
+                        ) : (
+                          'Share Post'
+                        )}
                       </button>
                     </div>
                   </form>
                 </div>
+                
                 {/* Divider */}
-                <div className="border-t border-gray-200 my-6"></div>
+                <div className="border-t border-neutral-200/50 my-8"></div>
+                
                 {/* Posts Feed */}
                 {feedLoading ? (
-                  <div className="text-center text-gray-500">Loading posts...</div>
+                  <div className="text-center py-12">
+                    <div className="loading-spinner w-12 h-12 mx-auto mb-4"></div>
+                    <p className="text-lg text-neutral-600">Loading posts...</p>
+                  </div>
                 ) : (posts ?? []).length === 0 ? (
-                  <div className="text-center text-gray-500">No posts yet.</div>
+                  <div className="text-center py-12">
+                    <div className="w-16 h-16 mx-auto bg-neutral-100 rounded-full flex items-center justify-center mb-4">
+                      <svg className="w-8 h-8 text-neutral-400" fill="currentColor" viewBox="0 0 20 20">
+                        <path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd" />
+                      </svg>
+                    </div>
+                    <h3 className="text-lg font-medium text-neutral-800 mb-2">No posts yet</h3>
+                    <p className="text-neutral-600">Be the first to share something!</p>
+                  </div>
                 ) : (
-                  (posts ?? []).map(post => (
-                    <div key={post.id} className="card p-6 mb-4">
+                  (posts ?? []).map((post, index) => (
+                    <div key={post.id} className="card card-hover p-6 mb-6 animate-fade-in" style={{ animationDelay: `${index * 0.1}s` }}>
                       <div className="block" style={{ textDecoration: 'none', color: 'inherit' }}>
-                        <div className="flex items-center space-x-3 mb-4">
-                          <div className="h-10 w-10 rounded-full bg-gray-300 flex items-center justify-center overflow-hidden">
+                        <div className="flex items-center space-x-4 mb-4">
+                          <div className="avatar avatar-md overflow-hidden">
                             {post.user && post.user.avatar_path ? (
                               <img src={getAvatarUrl(post.user.avatar_path)} alt={post.user.first_name} className="object-cover w-full h-full" />
                             ) : (
-                              <User className="h-5 w-5 text-gray-600" />
+                              <div className="w-full h-full bg-gradient-to-br from-neutral-400 to-neutral-500 flex items-center justify-center">
+                                <User className="h-5 w-5 text-white" />
+                              </div>
                             )}
                           </div>
                           <div>
-                            <h4 className="font-medium text-gray-900">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
-                            <p className="text-sm text-gray-500">{new Date(post.created_at).toLocaleString()}</p>
+                              <h4 className="font-medium text-neutral-900 text-base">{post.user ? `${post.user.first_name} ${post.user.last_name}` : 'Unknown'}</h4>
+                              <p className="text-xs text-neutral-500">{new Date(post.created_at).toLocaleString()}</p>
                           </div>
                         </div>
-                        <p className="text-gray-800 mb-2">{post.content}</p>
+                        <p className="text-neutral-800 mb-4 text-base leading-relaxed">{post.content}</p>
                         {post.image_path && (
-                          <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded mb-2" />
+                          <img src={`http://localhost:8080${post.image_path}`} alt="Post" className="max-w-full rounded-xl border shadow-soft mb-4" />
                         )}
-                        <div className="text-xs text-gray-400">Privacy: {post.privacy}</div>
+                        <div className="flex items-center justify-between">
+                          <div className="badge badge-primary">
+                            {post.privacy === 'public' ? '🌍 Public' : 
+                             post.privacy === 'almost_private' ? '👥 Followers Only' : 
+                             '🔒 Private'}
                       </div>
-                      <div className="flex justify-end mt-2">
                         <button 
                           onClick={() => router.push(`/posts/${post.id}`)}
-                          className="flex items-center space-x-1 text-blue-500 hover:underline"
+                            className="btn btn-ghost btn-sm"
                         >
-                          <MessageCircle className="h-5 w-5" />
+                            <MessageCircle className="h-4 w-4 mr-2" />
                           <span>Comment{post.comment_count === 1 ? '' : 's'} ({post.comment_count ?? 0})</span>
                         </button>
+                        </div>
                       </div>
                     </div>
                   ))
@@ -1489,7 +1637,7 @@ if (!user) {
       {chatState.isOpen && (
         <div className="fixed bottom-0 right-0 w-full md:w-[540px] h-[560px] bg-white shadow-lg rounded-t-lg border border-gray-200 flex flex-col z-50">
           <div className="flex justify-between items-center p-3 border-b bg-gray-50">
-            <h3 className="font-medium">
+            <h3 className="font-medium text-base">
               {chatState.recipient 
                 ? `Chat with ${chatState.recipient.name}`
                 : chatState.chatType === 'group' && chatState.selectedGroupId
@@ -1541,7 +1689,7 @@ if (!user) {
             <div className="flex border-b bg-gray-50">
               <button
                 onClick={() => setChatState(prev => ({ ...prev, chatType: 'private' }))}
-                className={`flex-1 py-2 px-4 text-sm font-medium ${
+                className={`flex-1 py-2 px-4 text-xs font-medium ${
                   chatState.chatType === 'private'
                     ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
                     : 'text-gray-500 hover:text-gray-700'
@@ -1551,7 +1699,7 @@ if (!user) {
               </button>
               <button
                 onClick={() => setChatState(prev => ({ ...prev, chatType: 'group' }))}
-                className={`flex-1 py-2 px-4 text-sm font-medium ${
+                className={`flex-1 py-2 px-4 text-xs font-medium ${
                   chatState.chatType === 'group'
                     ? 'text-blue-600 border-b-2 border-blue-600 bg-white'
                     : 'text-gray-500 hover:text-gray-700'
@@ -1567,7 +1715,7 @@ if (!user) {
               <div className="w-full md:w-1/3 border-r">
                 {chatState.chatType === 'private' ? (
                   <div className="p-4">
-                    <h4 className="font-medium text-gray-900 mb-3">Direct Messages</h4>
+                    <h4 className="font-medium text-gray-900 mb-3 text-sm">Direct Messages</h4>
                     <div className="space-y-2">
                       {orderedEligibleUsers.map((user) => {
                         const unreadCount = unreadCounts.private[user.id] || 0;
@@ -1595,8 +1743,8 @@ if (!user) {
                               )}
                             </div>
                             <div className="flex-1">
-                              <h5 className="font-medium text-gray-900">{user.name}</h5>
-                              <p className="text-sm text-gray-500">
+                                                          <h5 className="font-medium text-gray-900 text-sm">{user.name}</h5>
+                            <p className="text-xs text-gray-500">
                                 {user.followsYou && user.youFollow ? 'Mutual' : 
                                  user.followsYou ? 'Follower' : 
                                  user.youFollow ? 'Following' : 'Connected'}
@@ -1612,19 +1760,19 @@ if (!user) {
                       })}
                       {orderedEligibleUsers.length === 0 && (
                         <div className="text-center text-gray-500 py-8">
-                          <p className="mb-2">No conversations yet</p>
-                          <p className="text-sm">Start following people to chat with them!</p>
+                        <p className="mb-2 text-sm">No conversations yet</p>
+                        <p className="text-xs">Start following people to chat with them!</p>
                         </div>
                       )}
                     </div>
                   </div>
                 ) : (
                   <div className="p-4">
-                    <h4 className="font-medium text-gray-900 mb-3">Your Group Chats</h4>
+                    <h4 className="font-medium text-gray-900 mb-3 text-sm">Your Group Chats</h4>
                     {sortedUserGroups.length === 0 ? (
                       <div className="text-center text-gray-500 py-8">
-                        <p className="mb-2">No group chats yet</p>
-                        <p className="text-sm">Join a group to start chatting!</p>
+                        <p className="mb-2 text-sm">No group chats yet</p>
+                        <p className="text-xs">Join a group to start chatting!</p>
                       </div>
                     ) : (
                       <div className="space-y-2">
@@ -1649,8 +1797,8 @@ if (!user) {
                                 <Users className="h-5 w-5 text-white" />
                               </div>
                               <div className="flex-1">
-                                <h5 className="font-medium text-gray-900">{group.name}</h5>
-                                <p className="text-sm text-gray-500">{group.member_count} members</p>
+                                                              <h5 className="font-medium text-gray-900 text-sm">{group.name}</h5>
+                              <p className="text-xs text-gray-500">{group.member_count} members</p>
                               </div>
                               {unreadCount > 0 && (
                                 <span className="bg-blue-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium">
@@ -1703,7 +1851,7 @@ if (!user) {
                 <div className="flex items-center justify-center h-full text-gray-500">
                   <div className="text-center p-4">
                     <MessageCircle className="h-8 w-8 mx-auto mb-2" />
-                    <p>Select a {chatState.chatType === 'group' ? 'group chat' : 'conversation'}</p>
+                    <p className="text-sm">Select a {chatState.chatType === 'group' ? 'group chat' : 'conversation'}</p>
                   </div>
                 </div>
               )}

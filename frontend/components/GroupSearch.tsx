@@ -73,6 +73,8 @@ export default function GroupSearch({ groups, onFilteredGroupsChange, placeholde
         {searchQuery && (
           <button
             onClick={clearSearch}
+            aria-label="Clear search"
+            title="Clear search"
             className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600 transition-colors"
           >
             <X className="w-5 h-5" />

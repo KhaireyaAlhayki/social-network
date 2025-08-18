@@ -1,0 +1,13 @@
+# PNG favicon files are not needed - using SVG and ICO instead
+# favicon-16x16.png
+# favicon-32x32.png
+# apple-touch-icon.png
+# android-chrome-192x192.png
+# android-chrome-512x512.png
+
+# Keep the actual favicon files
+!favicon.ico
+!favicon.svg
+!site.webmanifest
+!robots.txt
+!sitemap.xml
