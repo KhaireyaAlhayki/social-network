@@ -79,7 +79,7 @@ export default function GroupDetailPage({
     submitting,
     handlePostSubmit,
     fetchPosts,
-  } = usePosts(groupId)
+  } = usePosts(groupId, group?.is_member)
   
   
   // Avatar update state
@@ -102,6 +102,7 @@ export default function GroupDetailPage({
       fetchCurrentUser()
       fetchMembers()
       fetchEvents()
+      // Posts will be fetched by hook only if user is a member
       fetchPosts()
     }
     
@@ -111,7 +112,7 @@ export default function GroupDetailPage({
       fetchMembers()
     } else if (group && activeTab === 'events') {
       fetchEvents()
-    } else if (group && activeTab === 'posts') {
+    } else if (group && activeTab === 'posts' && group.is_member) {
       fetchPosts()
     }
   }, [activeTab, group, fetchEvents, fetchPosts])
