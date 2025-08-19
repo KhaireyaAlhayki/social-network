@@ -325,7 +325,6 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
-          toast(`${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`, { icon: 'ℹ️', duration: 5000 });
           const newNotification: NotificationItem = {
             id: notificationId,
             type: 'join_request',
@@ -361,7 +360,6 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-accepted-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
-          toast.success(`${lastMessage.data.message}`);
           setNotifications(prev => {
             let updated = false;
             const mapped = prev.map(n => {
@@ -392,7 +390,6 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
-          toast.error(`${lastMessage.data.message}`);
           setNotifications(prev => {
             let updated = false;
             const mapped = prev.map(n => {
