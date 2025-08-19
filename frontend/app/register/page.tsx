@@ -1,6 +1,6 @@
 'use client';
 
-import { User, Camera, Sparkles, Heart, Star, Zap, Shield, Users } from 'lucide-react';
+import { Sparkles, Shield, Users } from 'lucide-react';
 import RegisterForm from './RegisterForm';
 
 export default function RegisterPage() {
@@ -73,41 +73,7 @@ export default function RegisterPage() {
           </div>
         </div>
 
-        {/* Enhanced Benefits */}
-        <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 animate-fade-in" style={{ animationDelay: '0.3s' }}>
-          <div className="text-center p-6 bg-elevated rounded-2xl hover-lift animate-stagger-1 group relative overflow-hidden">
-            {/* Background pattern */}
-            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-primary-100/30 to-primary-200/30 rounded-full blur-xl"></div>
-            
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-primary-100 to-primary-200 rounded-2xl shadow-soft flex items-center justify-center mb-3 hover-glow transition-all duration-300 group-hover:scale-110 relative z-10">
-              <User className="w-6 h-6 text-primary-600" />
-            </div>
-            <h3 className="font-semibold text-neutral-800 mb-1 group-hover:text-primary-600 transition-colors">Connect</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Build meaningful relationships</p>
-          </div>
-          
-          <div className="text-center p-6 bg-elevated rounded-2xl hover-lift animate-stagger-2 group relative overflow-hidden">
-            {/* Background pattern */}
-            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-secondary-100/30 to-secondary-200/30 rounded-full blur-xl"></div>
-            
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-secondary-100 to-secondary-200 rounded-2xl shadow-soft flex items-center justify-center mb-3 hover-glow-secondary transition-all duration-300 group-hover:scale-110 relative z-10">
-              <Sparkles className="w-6 h-6 text-secondary-600" />
-            </div>
-            <h3 className="font-semibold text-neutral-800 mb-1 group-hover:text-secondary-600 transition-colors">Share</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Express yourself freely</p>
-          </div>
-          
-          <div className="text-center p-6 bg-elevated rounded-2xl hover-lift animate-stagger-3 group relative overflow-hidden">
-            {/* Background pattern */}
-            <div className="absolute top-0 right-0 w-16 h-16 bg-gradient-to-br from-success-100/30 to-success-200/30 rounded-full blur-xl"></div>
-            
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-success-100 to-success-200 rounded-2xl shadow-soft flex items-center justify-center mb-3 hover-glow transition-all duration-300 group-hover:scale-110 relative z-10">
-              <Camera className="w-6 h-6 text-success-600" />
-            </div>
-            <h3 className="font-semibold text-neutral-800 mb-1 group-hover:text-success-600 transition-colors">Grow</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Discover new opportunities</p>
-          </div>
-        </div>
+        {/* Benefits section removed per request */}
 
         {/* Additional Creative Elements */}
         <div className="mt-8 text-center animate-fade-in" style={{ animationDelay: '0.6s' }}>

@@ -217,32 +217,7 @@ export default function LoginPage() {
           </div>
         </div>
 
-        {/* Enhanced Features Section */}
-        <div className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
-          <div className="space-y-2 animate-stagger-1 group">
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-primary-100 to-primary-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow transition-all duration-300 group-hover:scale-110">
-              <Users className="w-6 h-6 text-primary-600" />
-            </div>
-            <h3 className="font-medium text-neutral-900 group-hover:text-primary-600 transition-colors">Connect</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Build meaningful relationships</p>
-          </div>
-          
-          <div className="space-y-2 animate-stagger-2 group">
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-secondary-100 to-secondary-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow-secondary transition-all duration-300 group-hover:scale-110">
-              <Shield className="w-6 h-6 text-secondary-600" />
-            </div>
-            <h3 className="font-medium text-neutral-900 group-hover:text-secondary-600 transition-colors">Secure</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Your data is protected</p>
-          </div>
-          
-          <div className="space-y-2 animate-stagger-3 group">
-            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-success-100 to-success-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow transition-all duration-300 group-hover:scale-110">
-              <Zap className="w-6 h-6 text-success-600" />
-            </div>
-            <h3 className="font-medium text-neutral-900 group-hover:text-success-600 transition-colors">Fast</h3>
-            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Lightning-fast performance</p>
-          </div>
-        </div>
+        {/* Features section removed per request */}
       </div>
     </div>
   );
