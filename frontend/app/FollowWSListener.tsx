@@ -167,7 +167,7 @@ export default function FollowWSListener() {
             <div className="text-sm text-gray-700">{name} wants to follow you</div>
           </div>
         </div>
-      ), { duration: 4000, id: `follow-${lastMessage.sender_id}-${Date.now()}` });
+      ), { duration: 4000, id: `follow-${lastMessage.sender_id}` });
     }
 
     if (lastMessage.type === "new_follower") {
@@ -205,7 +205,7 @@ export default function FollowWSListener() {
             <div className="text-sm text-gray-700">{name} followed you</div>
           </div>
         </div>
-      ), { duration: 4000, id: `new-follower-${lastMessage.sender_id}-${Date.now()}` });
+      ), { duration: 4000, id: `new-follower-${lastMessage.sender_id}` });
     }
 
     // Handle notification removal (e.g., unfollow or cancel follow request)

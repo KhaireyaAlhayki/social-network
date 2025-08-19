@@ -30,13 +30,34 @@ export function useNotifications({
   const notificationDropdownRef = useRef<HTMLDivElement>(null);
   // Deduplication for WS-driven notifications
   const [processedNotificationIds, setProcessedNotificationIds] = useState<string[]>([]);
+  // Deduplication for follower-related notifications (type + sender)
+  const processedKeysRef = useRef<Set<string>>(new Set());
+
+  // Deduplicate list by key: type + (related_id || sender_id || content || id)
+  const dedupe = useCallback((list: any[]): NotificationItem[] => {
+    const seen = new Set<string>();
+    const result: NotificationItem[] = [];
+    for (const n of list || []) {
+      const key = `${n.type}:${n.related_id || n.sender_id || n.content || n.id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      result.push(n);
+    }
+    return result;
+  }, []);
 
   const fetchNotifications = useCallback(async () => {
     try {
       const response = await api.get('/api/notifications');
       const list: NotificationItem[] = response.data || [];
-      setNotifications(list);
-      setUnreadNotificationCount(list.filter(n => !n.is_read).length);
+      const unique = dedupe(list);
+      // Seed processed keys so subsequent events don't duplicate
+      unique.forEach((n: any) => {
+        const key = `${n.type}:${n.related_id || n.sender_id || n.content || n.id}`;
+        processedKeysRef.current.add(key);
+      });
+      setNotifications(unique);
+      setUnreadNotificationCount(unique.filter(n => !n.is_read).length);
     } catch (error) {
       console.error('Error fetching notifications:', error);
     }
@@ -133,34 +154,66 @@ export function useNotifications({
     const handleNewNotification = (event: CustomEvent) => {
       if (event.detail && event.detail.type === 'follow_request') {
         const senderName = event.detail.sender_name || 'Someone';
+        const senderId = event.detail.sender_id;
+        const key = `follow_request:${senderId}`;
+        if (processedKeysRef.current.has(key)) {
+          return;
+        }
+        // Skip if we already have a follow_request from this sender
+        const exists = notifications.some(n =>
+          n.type === 'follow_request' && (
+            n.related_id === senderId || (n as any).sender_id === senderId || n.content === `${senderName} wants to follow you`
+          )
+        );
+        if (exists) {
+          return;
+        }
+        processedKeysRef.current.add(key);
         const newNotification: NotificationItem = {
-          id: `follow-${event.detail.sender_id}-${Date.now()}`,
+          id: `follow-${senderId}`,
           type: 'follow_request',
           title: 'New Follow Request',
           content: `${senderName} wants to follow you`,
-          related_id: event.detail.sender_id,
+          related_id: senderId,
+          sender_id: senderId,
           is_read: false,
           created_at: new Date().toISOString(),
           sender_avatar: event.detail.sender_avatar,
           sender_name: senderName,
         } as any;
-        setNotifications(prev => [newNotification, ...prev]);
+        setNotifications(prev => dedupe([newNotification, ...prev]));
         setUnreadNotificationCount(prev => prev + 1);
       }
       if (event.detail && event.detail.type === 'new_follower') {
         const senderName = event.detail.sender_name || 'Someone';
+        const senderId = event.detail.sender_id;
+        const key = `new_follower:${senderId}`;
+        if (processedKeysRef.current.has(key)) {
+          return;
+        }
+        // Skip if we already have a new_follower from this sender
+        const exists = notifications.some(n =>
+          n.type === 'new_follower' && (
+            n.related_id === senderId || (n as any).sender_id === senderId || n.content === `${senderName} followed you`
+          )
+        );
+        if (exists) {
+          return;
+        }
+        processedKeysRef.current.add(key);
         const newNotification: NotificationItem = {
-          id: `new-follower-${event.detail.sender_id}-${Date.now()}`,
+          id: `new-follower-${senderId}`,
           type: 'new_follower',
           title: 'New Follower',
           content: `${senderName} followed you`,
-          related_id: event.detail.sender_id,
+          related_id: senderId,
+          sender_id: senderId,
           is_read: false,
           created_at: new Date().toISOString(),
           sender_avatar: event.detail.sender_avatar,
           sender_name: senderName,
         } as any;
-        setNotifications(prev => [newNotification, ...prev]);
+        setNotifications(prev => dedupe([newNotification, ...prev]));
         setUnreadNotificationCount(prev => prev + 1);
       }
     };
@@ -197,12 +250,13 @@ export function useNotifications({
 
     try {
       if (lastMessage.type === 'group_event' && lastMessage.data) {
-        const notificationId = lastMessage.data.event_id || lastMessage.data.group_id + '-' + lastMessage.timestamp;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
-          toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right' });
+        const eventKey = lastMessage.data.event_id
+          || `${lastMessage.data.group_id}:${lastMessage.data.name || lastMessage.data.title || lastMessage.data.message}`;
+        if (!processedNotificationIds.includes(eventKey)) {
+          setProcessedNotificationIds(prev => [...prev, eventKey].slice(-1000));
+          toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `group-event-${eventKey}` });
           const newNotification: NotificationItem = {
-            id: notificationId,
+            id: String(eventKey),
             type: 'group_event',
             title: 'New Group Event',
             content: lastMessage.data.message,
@@ -210,7 +264,7 @@ export function useNotifications({
             is_read: false,
             created_at: new Date().toISOString(),
           } as any;
-          setNotifications(prev => [newNotification, ...prev]);
+          setNotifications(prev => dedupe([newNotification, ...prev]));
           setUnreadNotificationCount(prev => prev + 1);
         }
       } else if (lastMessage.type === 'group_invite') {

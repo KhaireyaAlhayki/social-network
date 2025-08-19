@@ -159,9 +159,9 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       }
     }
 
-    // Group events and invites -> show toast but do not handle notifications here (left to notifications hook/page)
+    // Group events -> toast/notification is handled centrally in useNotifications to avoid duplicates
     if (lastMessage.type === "group_event" && lastMessage.data) {
-      toast.success(lastMessage.data.message, { duration: 5000, position: "top-right" });
+      // Intentionally no toast here
     }
   }, [lastMessage, user, processedMessageIds, chatState, updateEligibleUsers]);
 
