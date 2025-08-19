@@ -19,7 +19,7 @@ interface ChatProps {
 }
 
 export default function Chat({ currentUser, recipient, onClose, onMessageActivity }: ChatProps) {
-  const { send, lastMessage, userStatus, isConnected } = useWebSocket();
+  const { send, lastMessage, isConnected } = useWebSocket();
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [typingUsers, setTypingUsers] = useState<{ [userId: string]: string }>({});
@@ -267,7 +267,6 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  const isOnline = userStatus[recipient.id] === 'online';
 
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
@@ -287,9 +286,6 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               </span>
             </div>
           )}
-          <div className={`absolute -bottom-1 -right-1 w-3 h-3 rounded-full border-2 border-white ${
-            isOnline ? 'bg-green-500' : 'bg-gray-400'
-          }`} />
         </div>
         <div>
           <div className="flex items-center gap-2">
@@ -302,9 +298,6 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               </span>
             )}
           </div>
-          <p className="text-xs text-gray-500">
-            {isOnline ? 'Online' : 'Offline'}
-          </p>
         </div>
       </div>
 

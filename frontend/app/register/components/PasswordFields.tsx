@@ -11,7 +11,6 @@ interface Props {
 
 export default function PasswordFields({ register, errors, passwordValue }: Props) {
   const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -65,27 +64,15 @@ export default function PasswordFields({ register, errors, passwordValue }: Prop
           </div>
           <input
             id="confirmPassword"
-            type={showConfirmPassword ? 'text' : 'password'}
+            type="password"
             autoComplete="new-password"
-            className={`input pl-12 pr-12 ${errors.confirmPassword ? 'input-error' : ''}`}
+            className={`input pl-12 ${errors.confirmPassword ? 'input-error' : ''}`}
             placeholder="Confirm your password"
             {...register('confirmPassword', {
               required: 'Please confirm your password',
               validate: (value) => value === passwordValue || 'Passwords do not match',
             })}
           />
-          <button
-            type="button"
-            className="absolute inset-y-0 right-0 pr-4 flex items-center hover:text-neutral-600 transition-colors"
-            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-            aria-label={showConfirmPassword ? 'Hide password' : 'Show password'}
-          >
-            {showConfirmPassword ? (
-              <EyeOff className="h-5 w-5" />
-            ) : (
-              <Eye className="h-5 w-5" />
-            )}
-          </button>
         </div>
         {errors.confirmPassword && (
           <p className="form-error">{errors.confirmPassword.message as string}</p>

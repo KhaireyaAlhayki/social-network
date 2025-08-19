@@ -1,0 +1,316 @@
+"use client";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import api from "../../../lib/axios";
+import type { NotificationItem } from "../types";
+import toast from "react-hot-toast";
+
+// Use NotificationItem from NotificationsDropdown to keep types consistent
+
+interface UseNotificationsParams {
+  onSetPage: (tab: "home" | "people" | "groups" | "profile" | "user_profile") => void;
+  onSetSelectedGroupId: (id: string | null) => void;
+  onSetSelectedUserProfileId: (id: string | null) => void;
+  // Optional WebSocket context to auto-process incoming notification messages
+  lastMessage?: any;
+  user?: { id: string } | null;
+}
+
+export function useNotifications({
+  onSetPage,
+  onSetSelectedGroupId,
+  onSetSelectedUserProfileId,
+  lastMessage,
+  user,
+}: UseNotificationsParams) {
+  const router = useRouter();
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [showNotifications, setShowNotifications] = useState(false);
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0);
+  const notificationDropdownRef = useRef<HTMLDivElement>(null);
+  // Deduplication for WS-driven notifications
+  const [processedNotificationIds, setProcessedNotificationIds] = useState<string[]>([]);
+
+  const fetchNotifications = useCallback(async () => {
+    try {
+      const response = await api.get('/api/notifications');
+      const list: NotificationItem[] = response.data || [];
+      setNotifications(list);
+      setUnreadNotificationCount(list.filter(n => !n.is_read).length);
+    } catch (error) {
+      console.error('Error fetching notifications:', error);
+    }
+  }, []);
+
+  const markNotificationAsRead = useCallback(async (notificationId: string) => {
+    try {
+      await api.put(`/api/notifications/${notificationId}/read`);
+      setNotifications(prev => prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n));
+      setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+    }
+  }, []);
+
+  const markAllNotificationsAsRead = useCallback(async () => {
+    try {
+      await api.put('/api/notifications/read-all');
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
+      setUnreadNotificationCount(0);
+    } catch (error) {
+      console.error('Error marking all notifications as read:', error);
+    }
+  }, []);
+
+  const handleNotificationClick = useCallback((notification: NotificationItem) => {
+    if (!notification.is_read) {
+      void markNotificationAsRead(notification.id);
+    }
+    setShowNotifications(false);
+
+    switch (notification.type) {
+      case 'group_event':
+        if (notification.related_id) {
+          onSetPage('groups');
+          onSetSelectedGroupId(notification.related_id);
+          router.push('/dashboard?tab=groups');
+          setTimeout(() => {
+            const eventsTab = document.querySelector('[data-tab="events"]') as HTMLElement;
+            if (eventsTab) eventsTab.click();
+          }, 100);
+        }
+        break;
+      case 'group_invite':
+      case 'group_invitation':
+      case 'group_join_request':
+      case 'join_request':
+        onSetPage('groups');
+        router.push('/dashboard?tab=groups');
+        setTimeout(() => {
+          const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
+          if (invitationsTab) invitationsTab.click();
+        }, 100);
+        break;
+      case 'join_request_accepted':
+        if (notification.related_id) {
+          onSetPage('groups');
+          onSetSelectedGroupId(notification.related_id);
+          router.push('/dashboard?tab=groups');
+        }
+        break;
+      case 'follow_request':
+        onSetPage('profile');
+        router.push('/dashboard?tab=profile');
+        break;
+      case 'new_follower':
+        if (notification.related_id) {
+          onSetSelectedUserProfileId(notification.related_id);
+          onSetPage('user_profile');
+        }
+        break;
+      case 'follow_accepted':
+        if (notification.related_id) {
+          router.push(`/profile/${notification.related_id}`);
+        }
+        break;
+      case 'group_post':
+        if (notification.related_id) {
+          router.push(`/groups/${notification.related_id}?tab=posts`);
+        }
+        break;
+      case 'post_comment':
+        if (notification.related_id) {
+          router.push(`/posts/${notification.related_id}`);
+        }
+        break;
+      default:
+        break;
+    }
+  }, [markNotificationAsRead, onSetPage, onSetSelectedGroupId, onSetSelectedUserProfileId, router]);
+
+  // Handle custom browser events for notifications (moved from page.tsx)
+  useEffect(() => {
+    const handleNewNotification = (event: CustomEvent) => {
+      if (event.detail && event.detail.type === 'follow_request') {
+        const senderName = event.detail.sender_name || 'Someone';
+        const newNotification: NotificationItem = {
+          id: `follow-${event.detail.sender_id}-${Date.now()}`,
+          type: 'follow_request',
+          title: 'New Follow Request',
+          content: `${senderName} wants to follow you`,
+          related_id: event.detail.sender_id,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          sender_avatar: event.detail.sender_avatar,
+          sender_name: senderName,
+        } as any;
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      }
+      if (event.detail && event.detail.type === 'new_follower') {
+        const senderName = event.detail.sender_name || 'Someone';
+        const newNotification: NotificationItem = {
+          id: `new-follower-${event.detail.sender_id}-${Date.now()}`,
+          type: 'new_follower',
+          title: 'New Follower',
+          content: `${senderName} followed you`,
+          related_id: event.detail.sender_id,
+          is_read: false,
+          created_at: new Date().toISOString(),
+          sender_avatar: event.detail.sender_avatar,
+          sender_name: senderName,
+        } as any;
+        setNotifications(prev => [newNotification, ...prev]);
+        setUnreadNotificationCount(prev => prev + 1);
+      }
+    };
+
+    const newNotifListener = (e: Event) => handleNewNotification(e as CustomEvent);
+    window.addEventListener('newNotification', newNotifListener as EventListener);
+    return () => window.removeEventListener('newNotification', newNotifListener as EventListener);
+  }, []);
+
+  useEffect(() => {
+    const handleRemoveNotification = (event: CustomEvent) => {
+      const { type, sender_id } = event.detail || {};
+      if (!type || !sender_id) return;
+
+      setNotifications(prev => {
+        const removedUnread = prev.filter(n => n.type === type && (n.related_id === sender_id || (n as any).sender_id === sender_id) && !n.is_read).length;
+        if (removedUnread > 0) {
+          setUnreadNotificationCount(cnt => Math.max(0, cnt - removedUnread));
+        }
+        return prev.filter(n => !(n.type === type && (n.related_id === sender_id || (n as any).sender_id === sender_id)));
+      });
+    };
+    // @ts-ignore - CustomEvent typing
+    window.addEventListener('removeNotification', handleRemoveNotification as any);
+    return () => {
+      // @ts-ignore - CustomEvent typing
+      window.removeEventListener('removeNotification', handleRemoveNotification as any);
+    };
+  }, []);
+
+  // Process WebSocket message for group-related notifications
+  useEffect(() => {
+    if (!lastMessage) return;
+
+    try {
+      if (lastMessage.type === 'group_event' && lastMessage.data) {
+        const notificationId = lastMessage.data.event_id || lastMessage.data.group_id + '-' + lastMessage.timestamp;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right' });
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'group_event',
+            title: 'New Group Event',
+            content: lastMessage.data.message,
+            related_id: lastMessage.data.group_id,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'group_invite') {
+        const notificationId = lastMessage.data.group_id + '-invite-' + lastMessage.timestamp;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.success(`${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}!`);
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'group_invite',
+            title: 'Group Invitation',
+            content: `${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}`,
+            related_id: lastMessage.data.group_id,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'join_request') {
+        const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast(`${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`, { icon: 'ℹ️', duration: 5000 });
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'join_request',
+            title: 'Join Request',
+            content: `${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`,
+            related_id: lastMessage.data.group_id,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'join_request_accepted') {
+        const notificationId = lastMessage.data.group_id + '-accepted-' + lastMessage.timestamp;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.success(`${lastMessage.data.message}`);
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'join_request_accepted',
+            title: 'Join Request Accepted',
+            content: lastMessage.data.message,
+            related_id: lastMessage.data.group_id,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'join_request_rejected') {
+        const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.error(`${lastMessage.data.message}`);
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'join_request_rejected',
+            title: 'Join Request Rejected',
+            content: lastMessage.data.message,
+            related_id: lastMessage.data.group_id,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'join_request_cancelled') {
+        if (lastMessage.data.group_id) {
+          setNotifications(prev => prev.filter(notification => !(notification.type === 'join_request' && notification.related_id === lastMessage.data.group_id)));
+          setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+        }
+      } else if (lastMessage.type === 'member_left') {
+        if (lastMessage.data.group_id && user && lastMessage.data.user_id === user.id) {
+          setNotifications(prev => prev.filter(notification => notification.related_id !== lastMessage.data.group_id));
+          setUnreadNotificationCount(prev => {
+            const removedCount = notifications.filter(n => n.related_id === lastMessage.data.group_id && !n.is_read).length;
+            return Math.max(0, prev - removedCount);
+          });
+        }
+      }
+    } catch (err) {
+      console.error('Error processing WS notification:', err);
+    }
+  }, [lastMessage, user, notifications, processedNotificationIds]);
+
+  return {
+    notifications,
+    showNotifications,
+    setShowNotifications,
+    unreadNotificationCount,
+    setUnreadNotificationCount,
+    setNotifications,
+    notificationDropdownRef,
+    fetchNotifications,
+    markNotificationAsRead,
+    markAllNotificationsAsRead,
+    handleNotificationClick,
+  } as const;
+}

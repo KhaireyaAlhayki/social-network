@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import api from '../../lib/axios';
 import toast from 'react-hot-toast';
-import { Eye, EyeOff, Mail, Lock, Users, Shield, Zap } from 'lucide-react';
+import { Eye, EyeOff, Mail, Lock, Users, Shield, Zap, Sparkles, Heart, Star } from 'lucide-react';
 
 interface LoginForm {
   email: string;
@@ -60,56 +60,64 @@ export default function LoginPage() {
 
   if (checkingAuth) {
     return (
-      <div className="min-h-screen flex items-center justify-center relative overflow-hidden">
-        {/* Background Elements */}
+      <div className="min-h-screen flex items-center justify-center layout-creative relative overflow-hidden">
+        {/* Enhanced Background Elements */}
         <div className="absolute inset-0 overflow-hidden">
-          <div className="absolute top-20 left-20 w-72 h-72 bg-gradient-to-br from-primary-400/20 to-secondary-400/20 rounded-full blur-3xl animate-float"></div>
-          <div className="absolute bottom-20 right-20 w-96 h-96 bg-gradient-to-br from-secondary-400/20 to-accent-purple/20 rounded-full blur-3xl animate-float" style={{ animationDelay: '1s' }}></div>
+          <div className="absolute top-20 left-20 w-72 h-72 bg-gradient-to-br from-primary-400/30 to-secondary-400/30 rounded-full blur-3xl animate-float-slow"></div>
+          <div className="absolute bottom-20 right-20 w-96 h-96 bg-gradient-to-br from-secondary-400/30 to-primary-400/30 rounded-full blur-3xl animate-float" style={{ animationDelay: '1s' }}></div>
+          <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-gradient-to-br from-primary-300/30 to-secondary-300/30 rounded-full blur-3xl animate-float-fast" style={{ animationDelay: '2s' }}></div>
         </div>
         
-        <div className="relative z-10 text-center">
-          <div className="loading-spinner w-16 h-16 mx-auto"></div>
-          <p className="mt-4 text-lg text-neutral-600">Checking authentication...</p>
+        <div className="relative z-10 text-center animate-fade-in">
+          <div className="loading-creative w-16 h-16 mx-auto"></div>
+          <p className="mt-4 text-lg text-muted">Checking authentication...</p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center relative overflow-hidden py-12 px-4 sm:px-6 lg:px-8">
-      {/* Background Elements */}
+    <div className="min-h-screen min-h-dvh flex items-center justify-center layout-creative relative overflow-hidden py-12 px-4 sm:px-6 lg:px-8">
+      {/* Enhanced Background Elements */}
       <div className="absolute inset-0 overflow-hidden">
-        <div className="absolute top-20 left-20 w-72 h-72 bg-gradient-to-br from-primary-400/20 to-secondary-400/20 rounded-full blur-3xl animate-float"></div>
-        <div className="absolute bottom-20 right-20 w-96 h-96 bg-gradient-to-br from-secondary-400/20 to-accent-purple/20 rounded-full blur-3xl animate-float" style={{ animationDelay: '1s' }}></div>
-        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-gradient-to-br from-accent-teal/20 to-primary-400/20 rounded-full blur-3xl animate-float" style={{ animationDelay: '2s' }}></div>
+        <div className="absolute top-20 left-20 w-72 h-72 bg-gradient-to-br from-primary-400/30 to-secondary-400/30 rounded-full blur-3xl animate-float-slow"></div>
+        <div className="absolute bottom-20 right-20 w-96 h-96 bg-gradient-to-br from-secondary-400/30 to-primary-400/30 rounded-full blur-3xl animate-float" style={{ animationDelay: '1s' }}></div>
+        <div className="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 w-64 h-64 bg-gradient-to-br from-primary-300/30 to-secondary-300/30 rounded-full blur-3xl animate-float-fast" style={{ animationDelay: '2s' }}></div>
         
-        {/* Grid pattern */}
-        <div className="absolute inset-0 bg-[linear-gradient(rgba(59,130,246,0.05)_1px,transparent_1px),linear-gradient(90deg,rgba(59,130,246,0.05)_1px,transparent_1px)] bg-[size:50px_50px]"></div>
+        {/* Enhanced mesh pattern with creative elements */}
+        <div className="absolute inset-0 bg-mesh"></div>
       </div>
 
       <div className="relative z-10 w-full max-w-md">
-        {/* Header */}
+        {/* Enhanced Header */}
         <div className="text-center mb-8 animate-fade-in">
-          <div className="w-20 h-20 mx-auto bg-gradient-to-br from-primary-500 to-secondary-500 rounded-2xl shadow-2xl flex items-center justify-center mb-6 animate-scale-in">
-            <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 20 20">
-              <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
-            </svg>
+          <div className="relative">
+            <div className="w-20 h-20 mx-auto bg-gradient-to-br from-primary-500 to-secondary-500 rounded-2xl shadow-glow-lg flex items-center justify-center mb-6 animate-scale-in">
+              <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 20 20">
+                <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
+              </svg>
+            </div>
           </div>
           
-          <h1 className="gradient-text font-display font-bold text-4xl mb-2">
+          <h1 className="gradient-text font-display font-bold text-4xl mb-2 animate-fade-in-up">
             Welcome Back
           </h1>
-          <p className="text-lg text-neutral-600">
+          <p className="text-lg text-muted animate-fade-in-up" style={{ animationDelay: '0.2s' }}>
             Sign in to continue your journey
           </p>
         </div>
 
-        {/* Login Form */}
-        <div className="card card-hover p-8 animate-slide-up">
-          <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
+        {/* Enhanced Login Form */}
+        <div className="card card-creative p-8 animate-slide-up relative overflow-hidden">
+          {/* Background pattern inside the card */}
+          <div className="absolute top-0 right-0 w-32 h-32 bg-gradient-to-br from-primary-100/20 to-secondary-100/20 rounded-full blur-2xl"></div>
+          <div className="absolute bottom-0 left-0 w-24 h-24 bg-gradient-to-tr from-secondary-100/20 to-primary-100/20 rounded-full blur-2xl"></div>
+          
+          <form className="space-y-6 relative z-10" onSubmit={handleSubmit(onSubmit)}>
             <div className="space-y-4">
               <div className="form-group">
-                <label htmlFor="email" className="form-label">
+                <label htmlFor="email" className="form-label flex items-center gap-2">
+                  <Mail className="w-4 h-4 text-primary-500" />
                   Email address
                 </label>
                 <div className="relative">
@@ -120,7 +128,7 @@ export default function LoginPage() {
                     id="email"
                     type="email"
                     autoComplete="email"
-                    className={`input pl-12 ${errors.email ? 'input-error' : ''}`}
+                    className={`input-creative pl-12 ${errors.email ? 'input-error' : ''}`}
                     placeholder="Enter your email"
                     {...register('email', {
                       required: 'Email is required',
@@ -132,12 +140,13 @@ export default function LoginPage() {
                   />
                 </div>
                 {errors.email && (
-                  <p className="form-error">{errors.email.message}</p>
+                  <p className="form-error animate-bounce-in">{errors.email.message}</p>
                 )}
               </div>
 
               <div className="form-group">
-                <label htmlFor="password" className="form-label">
+                <label htmlFor="password" className="form-label flex items-center gap-2">
+                  <Lock className="w-4 h-4 text-primary-500" />
                   Password
                 </label>
                 <div className="relative">
@@ -148,7 +157,7 @@ export default function LoginPage() {
                     id="password"
                     type={showPassword ? 'text' : 'password'}
                     autoComplete="current-password"
-                    className={`input pl-12 pr-12 ${errors.password ? 'input-error' : ''}`}
+                    className={`input-creative pl-12 pr-12 ${errors.password ? 'input-error' : ''}`}
                     placeholder="Enter your password"
                     {...register('password', {
                       required: 'Password is required',
@@ -160,7 +169,7 @@ export default function LoginPage() {
                   />
                   <button
                     type="button"
-                    className="absolute inset-y-0 right-0 pr-4 flex items-center hover:text-neutral-600 transition-colors"
+                    className="absolute inset-y-0 right-0 pr-4 flex items-center hover:text-neutral-600 transition-colors hover-glow"
                     onClick={() => setShowPassword(!showPassword)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
@@ -172,7 +181,7 @@ export default function LoginPage() {
                   </button>
                 </div>
                 {errors.password && (
-                  <p className="form-error">{errors.password.message}</p>
+                  <p className="form-error animate-bounce-in">{errors.password.message}</p>
                 )}
               </div>
             </div>
@@ -180,61 +189,58 @@ export default function LoginPage() {
             <button
               type="submit"
               disabled={loading}
-              className="btn btn-primary w-full"
+              className="btn btn-creative w-full hover-glow-lg relative overflow-hidden group"
             >
-              {loading ? (
-                <div className="flex items-center gap-2">
-                  <div className="loading-spinner w-5 h-5"></div>
-                  Signing in...
-                </div>
-              ) : (
-                'Sign in to Social'
-              )}
+              {/* Animated background */}
+              <div className="absolute inset-0 bg-gradient-to-r from-primary-600 via-secondary-600 to-primary-600 bg-size-200 animate-pulse-gentle opacity-0 group-hover:opacity-100 transition-opacity"></div>
+              <span className="relative z-10">
+                {loading ? (
+                  <div className="flex items-center gap-2">
+                    <div className="loading-creative w-5 h-5"></div>
+                    Signing in...
+                  </div>
+                ) : (
+                  'Sign in to Social'
+                )}
+              </span>
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="relative my-8">
-            <div className="absolute inset-0 flex items-center">
-              <div className="w-full border-t border-neutral-200"></div>
-            </div>
-            <div className="relative flex justify-center text-sm">
-              <span className="px-2 bg-white text-neutral-500">New to Social?</span>
-            </div>
-          </div>
-
-          {/* Register Link */}
-          <div className="text-center">
-            <a
-              href="/register"
-              className="btn btn-outline w-full"
-            >
-              Create your account
-            </a>
+          {/* Enhanced Footer */}
+          <div className="mt-8 text-center relative z-10">
+            <p className="text-muted">
+              Don't have an account?{' '}
+              <a href="/register" className="text-primary hover:text-primary-800 font-medium hover-glow transition-all duration-300 hover:scale-105 inline-block">
+                Sign up
+              </a>
+            </p>
           </div>
         </div>
 
-        {/* Feature Highlights */}
-        <div className="mt-8 grid grid-cols-1 gap-4 animate-fade-in" style={{ animationDelay: '0.3s' }}>
-          <div className="flex items-center gap-3 text-sm text-neutral-600">
-            <div className="w-8 h-8 bg-gradient-to-br from-success-100 to-success-200 rounded-lg flex items-center justify-center">
-              <Shield className="w-4 h-4 text-success-600" />
+        {/* Enhanced Features Section */}
+        <div className="mt-12 grid grid-cols-1 sm:grid-cols-3 gap-6 text-center">
+          <div className="space-y-2 animate-stagger-1 group">
+            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-primary-100 to-primary-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow transition-all duration-300 group-hover:scale-110">
+              <Users className="w-6 h-6 text-primary-600" />
             </div>
-            <span>Secure & encrypted connections</span>
+            <h3 className="font-medium text-neutral-900 group-hover:text-primary-600 transition-colors">Connect</h3>
+            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Build meaningful relationships</p>
           </div>
           
-          <div className="flex items-center gap-3 text-sm text-neutral-600">
-            <div className="w-8 h-8 bg-gradient-to-br from-primary-100 to-primary-200 rounded-lg flex items-center justify-center">
-              <Users className="w-4 h-4 text-primary-600" />
+          <div className="space-y-2 animate-stagger-2 group">
+            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-secondary-100 to-secondary-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow-secondary transition-all duration-300 group-hover:scale-110">
+              <Shield className="w-6 h-6 text-secondary-600" />
             </div>
-            <span>Connect with millions worldwide</span>
+            <h3 className="font-medium text-neutral-900 group-hover:text-secondary-600 transition-colors">Secure</h3>
+            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Your data is protected</p>
           </div>
           
-          <div className="flex items-center gap-3 text-sm text-neutral-600">
-            <div className="w-8 h-8 bg-gradient-to-br from-secondary-100 to-secondary-200 rounded-lg flex items-center justify-center">
-              <Zap className="w-4 h-4 text-secondary-600" />
+          <div className="space-y-2 animate-stagger-3 group">
+            <div className="w-12 h-12 mx-auto bg-gradient-to-br from-success-100 to-success-200 rounded-2xl shadow-soft flex items-center justify-center hover-lift hover-glow transition-all duration-300 group-hover:scale-110">
+              <Zap className="w-6 h-6 text-success-600" />
             </div>
-            <span>Lightning-fast performance</span>
+            <h3 className="font-medium text-neutral-900 group-hover:text-success-600 transition-colors">Fast</h3>
+            <p className="text-sm text-muted group-hover:text-neutral-700 transition-colors">Lightning-fast performance</p>
           </div>
         </div>
       </div>

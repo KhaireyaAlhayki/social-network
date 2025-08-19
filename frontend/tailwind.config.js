@@ -8,33 +8,33 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        // Modern primary palette
+        // Brand Primary (Deep Blue): based on #213555 (dark) and #3E5879 (mid)
         primary: {
-          50: '#f0f9ff',
-          100: '#e0f2fe',
-          200: '#bae6fd',
-          300: '#7dd3fc',
-          400: '#38bdf8',
-          500: '#0ea5e9',
-          600: '#0284c7',
-          700: '#0369a1',
-          800: '#075985',
-          900: '#0c4a6e',
-          950: '#082f49',
+          50:  '#E8EEF6',
+          100: '#D5DFEC',
+          200: '#B8C7DC',
+          300: '#93A9C6',
+          400: '#6F8CB0',
+          500: '#3E5879', // rgb(62, 88, 121)
+          600: '#2F4460',
+          700: '#213555', // rgb(33, 53, 85)
+          800: '#182740',
+          900: '#0F1A28',
+          950: '#0A111C',
         },
-        // Vibrant secondary palette
+        // Brand Secondary (Warm Neutrals): based on #F5EFE7 and #D8C4B6
         secondary: {
-          50: '#fdf4ff',
-          100: '#fae8ff',
-          200: '#f5d0fe',
-          300: '#f0abfc',
-          400: '#e879f9',
-          500: '#d946ef',
-          600: '#c026d3',
-          700: '#a21caf',
-          800: '#86198f',
-          900: '#701a75',
-          950: '#4a044e',
+          50:  '#FDFBF8',
+          100: '#F9F4EF',
+          200: '#F5EFE7', // rgb(245, 239, 231)
+          300: '#ECE2D8',
+          400: '#E2D5CA',
+          500: '#D8C4B6', // rgb(216, 196, 182)
+          600: '#C7B2A3',
+          700: '#A89280',
+          800: '#8B7666',
+          900: '#6E5C4F',
+          950: '#4F4137',
         },
         // Success colors
         success: {
@@ -131,8 +131,10 @@ module.exports = {
         'soft': '0 2px 15px -3px rgba(0, 0, 0, 0.07), 0 10px 20px -2px rgba(0, 0, 0, 0.04)',
         'medium': '0 4px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04)',
         'large': '0 10px 40px -10px rgba(0, 0, 0, 0.15), 0 20px 25px -5px rgba(0, 0, 0, 0.1)',
-        'glow': '0 0 20px rgba(59, 130, 246, 0.3)',
-        'glow-lg': '0 0 40px rgba(59, 130, 246, 0.4)',
+        'glow': '0 0 20px rgba(62, 88, 121, 0.3)',
+        'glow-lg': '0 0 40px rgba(62, 88, 121, 0.4)',
+        'glow-secondary': '0 0 20px rgba(216, 196, 182, 0.3)',
+        'glow-secondary-lg': '0 0 40px rgba(216, 196, 182, 0.4)',
       },
       animation: {
         'fade-in': 'fadeIn 0.5s ease-in-out',
@@ -142,6 +144,18 @@ module.exports = {
         'bounce-gentle': 'bounceGentle 2s infinite',
         'pulse-gentle': 'pulseGentle 2s infinite',
         'float': 'float 3s ease-in-out infinite',
+        'float-slow': 'float 6s ease-in-out infinite',
+        'float-fast': 'float 2s ease-in-out infinite',
+        'slide-in-left': 'slideInLeft 0.5s ease-out',
+        'slide-in-right': 'slideInRight 0.5s ease-out',
+        'fade-in-up': 'fadeInUp 0.6s ease-out',
+        'zoom-in': 'zoomIn 0.4s ease-out',
+        'rotate-in': 'rotateIn 0.6s ease-out',
+        'bounce-in': 'bounceIn 0.8s ease-out',
+        'stagger-1': 'slideUp 0.4s ease-out',
+        'stagger-2': 'slideUp 0.4s ease-out 0.1s both',
+        'stagger-3': 'slideUp 0.4s ease-out 0.2s both',
+        'stagger-4': 'slideUp 0.4s ease-out 0.3s both',
       },
       keyframes: {
         fadeIn: {
@@ -171,6 +185,32 @@ module.exports = {
         float: {
           '0%, 100%': { transform: 'translateY(0px)' },
           '50%': { transform: 'translateY(-10px)' },
+        },
+        slideInLeft: {
+          '0%': { transform: 'translateX(-20px)', opacity: '0' },
+          '100%': { transform: 'translateX(0)', opacity: '1' },
+        },
+        slideInRight: {
+          '0%': { transform: 'translateX(20px)', opacity: '0' },
+          '100%': { transform: 'translateX(0)', opacity: '1' },
+        },
+        fadeInUp: {
+          '0%': { transform: 'translateY(20px)', opacity: '0' },
+          '100%': { transform: 'translateY(0)', opacity: '1' },
+        },
+        zoomIn: {
+          '0%': { transform: 'scale(0.9)', opacity: '0' },
+          '100%': { transform: 'scale(1)', opacity: '1' },
+        },
+        rotateIn: {
+          '0%': { transform: 'rotate(-10deg)', opacity: '0' },
+          '100%': { transform: 'rotate(0deg)', opacity: '1' },
+        },
+        bounceIn: {
+          '0%': { transform: 'scale(0.3)', opacity: '0' },
+          '50%': { transform: 'scale(1.05)' },
+          '70%': { transform: 'scale(0.9)' },
+          '100%': { transform: 'scale(1)', opacity: '1' },
         },
       },
       backdropBlur: {
