@@ -207,65 +207,68 @@ export function useNotifications({
         const senderName = event.detail.sender_name || 'Someone';
         const senderId = event.detail.sender_id;
         const key = `follow_request:${senderId}`;
-        if (processedKeysRef.current.has(key)) {
-          return;
+        // Use functional updates so we check against the latest state
+        let added = false;
+        setNotifications(prev => {
+          if (processedKeysRef.current.has(key)) return prev;
+          const exists = prev.some(n =>
+            n.type === 'follow_request' && (
+              n.related_id === senderId || (n as any).sender_id === senderId || (n.content || '').toLowerCase() === `${String(senderName).toLowerCase()} wants to follow you`
+            )
+          );
+          if (exists) return prev;
+          const newNotification: NotificationItem = {
+            id: `follow-${senderId}`,
+            type: 'follow_request',
+            title: 'New Follow Request',
+            content: `${senderName} wants to follow you`,
+            related_id: senderId,
+            sender_id: senderId,
+            is_read: false,
+            created_at: new Date().toISOString(),
+            sender_avatar: event.detail.sender_avatar,
+            sender_name: senderName,
+          } as any;
+          added = true;
+          processedKeysRef.current.add(key);
+          return dedupe([newNotification, ...prev]);
+        });
+        if (added) {
+          setUnreadNotificationCount(prev => prev + 1);
         }
-        // Skip if we already have a follow_request from this sender
-        const exists = notifications.some(n =>
-          n.type === 'follow_request' && (
-            n.related_id === senderId || (n as any).sender_id === senderId || n.content === `${senderName} wants to follow you`
-          )
-        );
-        if (exists) {
-          return;
-        }
-        processedKeysRef.current.add(key);
-        const newNotification: NotificationItem = {
-          id: `follow-${senderId}`,
-          type: 'follow_request',
-          title: 'New Follow Request',
-          content: `${senderName} wants to follow you`,
-          related_id: senderId,
-          sender_id: senderId,
-          is_read: false,
-          created_at: new Date().toISOString(),
-          sender_avatar: event.detail.sender_avatar,
-          sender_name: senderName,
-        } as any;
-        setNotifications(prev => dedupe([newNotification, ...prev]));
-        setUnreadNotificationCount(prev => prev + 1);
       }
       if (event.detail && event.detail.type === 'new_follower') {
         const senderName = event.detail.sender_name || 'Someone';
         const senderId = event.detail.sender_id;
         const key = `new_follower:${senderId}`;
-        if (processedKeysRef.current.has(key)) {
-          return;
+        let added = false;
+        setNotifications(prev => {
+          if (processedKeysRef.current.has(key)) return prev;
+          const exists = prev.some(n =>
+            n.type === 'new_follower' && (
+              n.related_id === senderId || (n as any).sender_id === senderId || (n.content || '').toLowerCase() === `${String(senderName).toLowerCase()} followed you`
+            )
+          );
+          if (exists) return prev;
+          const newNotification: NotificationItem = {
+            id: `new-follower-${senderId}`,
+            type: 'new_follower',
+            title: 'New Follower',
+            content: `${senderName} followed you`,
+            related_id: senderId,
+            sender_id: senderId,
+            is_read: false,
+            created_at: new Date().toISOString(),
+            sender_avatar: event.detail.sender_avatar,
+            sender_name: senderName,
+          } as any;
+          added = true;
+          processedKeysRef.current.add(key);
+          return dedupe([newNotification, ...prev]);
+        });
+        if (added) {
+          setUnreadNotificationCount(prev => prev + 1);
         }
-        // Skip if we already have a new_follower from this sender
-        const exists = notifications.some(n =>
-          n.type === 'new_follower' && (
-            n.related_id === senderId || (n as any).sender_id === senderId || n.content === `${senderName} followed you`
-          )
-        );
-        if (exists) {
-          return;
-        }
-        processedKeysRef.current.add(key);
-        const newNotification: NotificationItem = {
-          id: `new-follower-${senderId}`,
-          type: 'new_follower',
-          title: 'New Follower',
-          content: `${senderName} followed you`,
-          related_id: senderId,
-          sender_id: senderId,
-          is_read: false,
-          created_at: new Date().toISOString(),
-          sender_avatar: event.detail.sender_avatar,
-          sender_name: senderName,
-        } as any;
-        setNotifications(prev => dedupe([newNotification, ...prev]));
-        setUnreadNotificationCount(prev => prev + 1);
       }
     };
 
