@@ -138,6 +138,17 @@ func (r *Repository) MarkAllAsRead(userID string) error {
 	return err
 }
 
+// UpdateContentByRelated updates the content of an existing notification
+// identified by user_id + related_id + type. It returns the number of rows affected.
+func (r *Repository) UpdateContentByRelated(userID, relatedID, notificationType, newContent string) (int64, error) {
+	query := `UPDATE notifications SET content = ? WHERE user_id = ? AND related_id = ? AND type = ?`
+	result, err := r.db.Exec(query, newContent, userID, relatedID, notificationType)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 func (r *Repository) Delete(notificationID, userID string) error {
 	query := `DELETE FROM notifications WHERE id = ? AND user_id = ?`
 
@@ -204,6 +215,19 @@ func (r *Repository) CreateGroupJoinRequestNotification(creatorID, groupID, grou
 		Type:      "group_join_request",
 		Title:     "Group Join Request",
 		Content:   requesterName + " requested to join " + groupName,
+		RelatedID: &groupID,
+		IsRead:    false,
+	}
+
+	return r.Create(notification)
+}
+
+func (r *Repository) CreateGroupJoinStatusNotification(userID, groupID, content string) error {
+	notification := &Notification{
+		UserID:    userID,
+		Type:      "group_join_request",
+		Title:     "Group Join Request",
+		Content:   content,
 		RelatedID: &groupID,
 		IsRead:    false,
 	}

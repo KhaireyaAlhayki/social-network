@@ -50,7 +50,19 @@ export function useNotifications({
     try {
       const response = await api.get('/api/notifications');
       const list: NotificationItem[] = response.data || [];
-      const unique = dedupe(list);
+      // Sanitize any legacy concatenated messages and dedupe
+      const sanitized = (list || []).map((n) => {
+        if (!n || typeof n.content !== 'string') return n as any;
+        // If content starts with the final message and then repeats a base 'requested to join ...', trim the repetition
+        if ((n.type === 'group_join_request' || n.type === 'join_request_accepted' || n.type === 'join_request_rejected') && /Your request to join .* was (accepted|rejected)!?/i.test(n.content)) {
+          const idx = n.content.toLowerCase().indexOf(' requested to join ');
+          if (idx > -1) {
+            return { ...n, title: 'Group Join Request', type: 'group_join_request', content: n.content.substring(0, idx).trim() } as any;
+          }
+        }
+        return n as any;
+      });
+      const unique = dedupe(sanitized);
       // Seed processed keys so subsequent events don't duplicate
       unique.forEach((n: any) => {
         const key = `${n.type}:${n.related_id || n.sender_id || n.content || n.id}`;
@@ -103,8 +115,7 @@ export function useNotifications({
         break;
       case 'group_invite':
       case 'group_invitation':
-      case 'group_join_request':
-      case 'join_request':
+      case 'join_request': {
         onSetPage('groups');
         router.push('/dashboard?tab=groups');
         setTimeout(() => {
@@ -112,6 +123,31 @@ export function useNotifications({
           if (invitationsTab) invitationsTab.click();
         }, 100);
         break;
+      }
+      case 'group_join_request': {
+        const content = (notification.content || '').toLowerCase();
+        const isAccepted = content.includes('accepted');
+        const isRejected = content.includes('rejected');
+        if (isAccepted && notification.related_id) {
+          onSetPage('groups');
+          onSetSelectedGroupId(notification.related_id);
+          router.push('/dashboard?tab=groups');
+          break;
+        }
+        if (isRejected) {
+          onSetPage('groups');
+          router.push('/dashboard?tab=groups');
+          break;
+        }
+        // Base join request for creators -> open invitations tab
+        onSetPage('groups');
+        router.push('/dashboard?tab=groups');
+        setTimeout(() => {
+          const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
+          if (invitationsTab) invitationsTab.click();
+        }, 100);
+        break;
+      }
       case 'join_request_accepted':
         if (notification.related_id) {
           onSetPage('groups');
@@ -267,23 +303,6 @@ export function useNotifications({
           setNotifications(prev => dedupe([newNotification, ...prev]));
           setUnreadNotificationCount(prev => prev + 1);
         }
-      } else if (lastMessage.type === 'group_invite') {
-        const notificationId = lastMessage.data.group_id + '-invite-' + lastMessage.timestamp;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
-          toast.success(`${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}!`);
-          const newNotification: NotificationItem = {
-            id: notificationId,
-            type: 'group_invite',
-            title: 'Group Invitation',
-            content: `${lastMessage.data.inviter} invited you to join ${lastMessage.data.group_name}`,
-            related_id: lastMessage.data.group_id,
-            is_read: false,
-            created_at: new Date().toISOString(),
-          } as any;
-          setNotifications(prev => [newNotification, ...prev]);
-          setUnreadNotificationCount(prev => prev + 1);
-        }
       } else if (lastMessage.type === 'join_request') {
         const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
@@ -306,33 +325,58 @@ export function useNotifications({
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
           toast.success(`${lastMessage.data.message}`);
-          const newNotification: NotificationItem = {
-            id: notificationId,
-            type: 'join_request_accepted',
-            title: 'Join Request Accepted',
-            content: lastMessage.data.message,
-            related_id: lastMessage.data.group_id,
-            is_read: false,
-            created_at: new Date().toISOString(),
-          } as any;
-          setNotifications(prev => [newNotification, ...prev]);
-          setUnreadNotificationCount(prev => prev + 1);
+          setNotifications(prev => {
+            let updated = false;
+            const mapped = prev.map(n => {
+              if (n.related_id === lastMessage.data.group_id && (n.type === 'join_request' || n.type === 'group_join_request' || n.type === 'join_request_accepted')) {
+                updated = true;
+                return { ...n, title: 'Group Join Request', content: lastMessage.data.message, type: 'group_join_request' } as any;
+              }
+              return n;
+            });
+            if (updated) return mapped;
+            const newNotification: NotificationItem = {
+              id: notificationId,
+              type: 'group_join_request',
+              title: 'Group Join Request',
+              content: lastMessage.data.message,
+              related_id: lastMessage.data.group_id,
+              is_read: false,
+              created_at: new Date().toISOString(),
+            } as any;
+            return [newNotification, ...prev];
+          });
+          // increment unread only if we added a new one
+          if (!processedNotificationIds.includes(notificationId)) {
+            setUnreadNotificationCount(prev => prev + 1);
+          }
         }
       } else if (lastMessage.type === 'join_request_rejected') {
         const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
           toast.error(`${lastMessage.data.message}`);
-          const newNotification: NotificationItem = {
-            id: notificationId,
-            type: 'join_request_rejected',
-            title: 'Join Request Rejected',
-            content: lastMessage.data.message,
-            related_id: lastMessage.data.group_id,
-            is_read: false,
-            created_at: new Date().toISOString(),
-          } as any;
-          setNotifications(prev => [newNotification, ...prev]);
+          setNotifications(prev => {
+            let updated = false;
+            const mapped = prev.map(n => {
+              if (n.related_id === lastMessage.data.group_id && (n.type === 'join_request' || n.type === 'group_join_request' || n.type === 'join_request_rejected')) {
+                updated = true;
+                return { ...n, title: 'Group Join Request', content: lastMessage.data.message, type: 'group_join_request' } as any;
+              }
+              return n;
+            });
+            if (updated) return mapped;
+            const newNotification: NotificationItem = {
+              id: notificationId,
+              type: 'group_join_request',
+              title: 'Group Join Request',
+              content: lastMessage.data.message,
+              related_id: lastMessage.data.group_id,
+              is_read: false,
+              created_at: new Date().toISOString(),
+            } as any;
+            return [newNotification, ...prev];
+          });
           setUnreadNotificationCount(prev => prev + 1);
         }
       } else if (lastMessage.type === 'join_request_cancelled') {

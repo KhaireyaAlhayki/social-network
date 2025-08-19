@@ -1565,15 +1565,20 @@ func (s *Server) handleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			group, _ := s.groupRepo.GetByID(invitation.GroupID)
 			requester, _ := s.userRepo.GetByID(invitation.InviterID)
 
-			// Send database notification to requester
-			err = s.notifRepo.CreateGroupJoinRequestNotification(
-				invitation.InviterID,
-				invitation.GroupID,
-				group.Name,
-				"Your request to join "+group.Name+" was accepted!",
-			)
-			if err != nil {
-				log.Printf("Failed to create acceptance notification: %v", err)
+			// Update existing notification content in place; if none, create one
+			content := "Your request to join " + group.Name + " was accepted!"
+			if rows, upErr := s.notifRepo.UpdateContentByRelated(invitation.InviterID, invitation.GroupID, "group_join_request", content); upErr != nil {
+				log.Printf("Failed to update acceptance notification content: %v", upErr)
+			} else if rows == 0 {
+				// No existing row; create it
+				err = s.notifRepo.CreateGroupJoinStatusNotification(
+					invitation.InviterID,
+					invitation.GroupID,
+					content,
+				)
+				if err != nil {
+					log.Printf("Failed to create acceptance notification: %v", err)
+				}
 			}
 
 			// Send real-time WebSocket notification to requester
@@ -1648,15 +1653,20 @@ func (s *Server) handleRejectInvitation(w http.ResponseWriter, r *http.Request) 
 		// This is a join request being rejected by the group creator
 		group, _ := s.groupRepo.GetByID(invitation.GroupID)
 
-		// Send database notification
-		err = s.notifRepo.CreateGroupJoinRequestNotification(
-			invitation.InviterID,
-			invitation.GroupID,
-			group.Name,
-			"Your request to join "+group.Name+" was rejected",
-		)
-		if err != nil {
-			log.Printf("Failed to create rejection notification: %v", err)
+		// Update existing notification content in place; if none, create one
+		content := "Your request to join " + group.Name + " was rejected"
+		if rows, upErr := s.notifRepo.UpdateContentByRelated(invitation.InviterID, invitation.GroupID, "group_join_request", content); upErr != nil {
+			log.Printf("Failed to update rejection notification content: %v", upErr)
+		} else if rows == 0 {
+			// No existing row; create it
+			err = s.notifRepo.CreateGroupJoinStatusNotification(
+				invitation.InviterID,
+				invitation.GroupID,
+				content,
+			)
+			if err != nil {
+				log.Printf("Failed to create rejection notification: %v", err)
+			}
 		}
 
 		// Send real-time WebSocket notification to requester
