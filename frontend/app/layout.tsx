@@ -75,10 +75,13 @@ export const metadata = {
     apple: '/favicon.svg',
   },
   manifest: '/site.webmanifest',
-  themeColor: '#0ea5e9',
   other: {
     'msapplication-TileColor': '#0ea5e9',
   },
+};
+
+export const viewport = {
+  themeColor: '#0ea5e9'
 };
 
 export default function RootLayout({
