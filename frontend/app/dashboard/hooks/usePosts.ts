@@ -74,11 +74,17 @@ export function usePosts({ user, lastMessage }: UsePostsArgs) {
         withCredentials: true,
       });
 
-      // Only update if we got new posts
+      // Only update if we got new posts (normalize to array first)
+      const dataArray = Array.isArray(res.data)
+        ? res.data
+        : Array.isArray((res as any)?.data?.posts)
+          ? (res as any).data.posts
+          : [];
+
       setPosts((prevPosts) => {
-        const existingIds = new Set(prevPosts.map((p) => p.id));
-        const newPosts = res.data.filter((post: any) => !existingIds.has(post.id));
-        return [...newPosts, ...prevPosts];
+        const existingIds = new Set((prevPosts || []).map((p) => p.id));
+        const newPosts = (dataArray as any[]).filter((post: any) => !existingIds.has(post.id));
+        return [...newPosts, ...(prevPosts || [])];
       });
     } catch (error) {
       console.error('Error fetching posts:', error);
