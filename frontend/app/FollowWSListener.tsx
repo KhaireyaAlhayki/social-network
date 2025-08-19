@@ -29,6 +29,91 @@ export default function FollowWSListener() {
       console.log('[DEBUG] Group message - group_avatar:', lastMessage.group_avatar);
     }
 
+    // Group join/invite realtime notifications
+    if (lastMessage.type === 'join_request') {
+      // Shown to group creator when someone requests to join their group
+      const requester = lastMessage.data?.requester || 'Someone';
+      const groupName = lastMessage.data?.group_name || 'your group';
+      const groupId = lastMessage.data?.group_id;
+      toast((t) => (
+        <div>
+          <div className="font-medium text-gray-900">Join Request</div>
+          <div className="text-sm text-gray-700">{requester} requested to join {groupName}</div>
+        </div>
+      ), { duration: 4000, id: `join-request-${groupId}-${lastMessage.timestamp}` });
+
+      // Also inform dashboard to add a notification item
+      const event = new CustomEvent('newNotification', {
+        detail: {
+          type: 'join_request',
+          requester,
+          group_name: groupName,
+          sender_name: requester,
+          data: lastMessage.data,
+          group_id: groupId,
+        }
+      });
+      window.dispatchEvent(event);
+    }
+
+    if (lastMessage.type === 'group_invitation' || lastMessage.type === 'group_invite') {
+      // Shown to invitee when creator invites them
+      const inviter = lastMessage.data?.inviter || lastMessage.sender_name || 'Someone';
+      const groupName = lastMessage.data?.group_name || 'a group';
+      const groupId = lastMessage.data?.group_id;
+      toast((t) => (
+        <div>
+          <div className="font-medium text-gray-900">Group Invitation</div>
+          <div className="text-sm text-gray-700">{inviter} invited you to join {groupName}</div>
+        </div>
+      ), { duration: 4000, id: `group-invite-${groupId}-${lastMessage.timestamp}` });
+
+      const event = new CustomEvent('newNotification', {
+        detail: {
+          type: 'group_invitation',
+          inviter,
+          group_name: groupName,
+          data: lastMessage.data,
+          group_id: groupId,
+        }
+      });
+      window.dispatchEvent(event);
+    }
+
+    if (lastMessage.type === 'join_request_accepted') {
+      // Shown to requester when creator accepts their join request
+      const message = lastMessage.data?.message || 'Your request was accepted';
+      const groupId = lastMessage.data?.group_id;
+      toast.success(message, { duration: 4000, id: `join-accepted-${groupId}-${lastMessage.timestamp}` });
+
+      const event = new CustomEvent('newNotification', {
+        detail: {
+          type: 'group_join_request',
+          data: lastMessage.data,
+          message,
+          group_id: groupId,
+        }
+      });
+      window.dispatchEvent(event);
+    }
+
+    if (lastMessage.type === 'join_request_rejected') {
+      // Shown to requester when creator rejects their join request
+      const message = lastMessage.data?.message || 'Your request was rejected';
+      const groupId = lastMessage.data?.group_id;
+      toast.error(message, { duration: 4000, id: `join-rejected-${groupId}-${lastMessage.timestamp}` });
+
+      const event = new CustomEvent('newNotification', {
+        detail: {
+          type: 'group_join_request',
+          data: lastMessage.data,
+          message,
+          group_id: groupId,
+        }
+      });
+      window.dispatchEvent(event);
+    }
+
     // Helper: determine display content for media
     const getDisplayContent = (content: any) => {
       const c = typeof content === 'string' ? content : '';

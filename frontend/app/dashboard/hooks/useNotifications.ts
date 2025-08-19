@@ -81,7 +81,22 @@ export function useNotifications({
       setNotifications(prev => prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n));
       setUnreadNotificationCount(prev => Math.max(0, prev - 1));
     } catch (error) {
-      console.error('Error marking notification as read:', error);
+      // Fallback: if this notification is client-side/WS-only and not persisted, still mark it read locally
+      console.warn('Falling back to local read for notification:', notificationId, error);
+      setNotifications(prev => {
+        let wasUnread = false;
+        const next = prev.map(n => {
+          if (n.id === notificationId) {
+            wasUnread = !n.is_read;
+            return { ...n, is_read: true };
+          }
+          return n;
+        });
+        if (wasUnread) {
+          setUnreadNotificationCount(cnt => Math.max(0, cnt - 1));
+        }
+        return next;
+      });
     }
   }, []);
 
@@ -318,6 +333,25 @@ export function useNotifications({
             created_at: new Date().toISOString(),
           } as any;
           setNotifications(prev => [newNotification, ...prev]);
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+      } else if (lastMessage.type === 'group_invitation' || lastMessage.type === 'group_invite') {
+        const groupId = lastMessage.data?.group_id;
+        const inviter = lastMessage.data?.inviter || lastMessage.sender_name || 'Someone';
+        const groupName = lastMessage.data?.group_name || 'a group';
+        const notificationId = `${groupId}-invite-${lastMessage.timestamp}`;
+        if (!processedNotificationIds.includes(notificationId)) {
+          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          const newNotification: NotificationItem = {
+            id: notificationId,
+            type: 'group_invitation',
+            title: 'Group Invitation',
+            content: `${inviter} invited you to join ${groupName}`,
+            related_id: groupId,
+            is_read: false,
+            created_at: new Date().toISOString(),
+          } as any;
+          setNotifications(prev => dedupe([newNotification, ...prev]));
           setUnreadNotificationCount(prev => prev + 1);
         }
       } else if (lastMessage.type === 'join_request_accepted') {
