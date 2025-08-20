@@ -28,12 +28,17 @@ WORKDIR /root/
 
 # Copy the binary from builder stage
 COPY --from=builder /app/main .
+# Copy migrations into the image
+COPY --from=builder /app/pkg/db/migrations/sqlite /root/migrations/sqlite
 
 # Create directories for data and static files
 RUN mkdir -p /root/data /root/static/uploads
+
+# Set migrations path environment variable for the app
+ENV MIGRATIONS_PATH=/root/migrations/sqlite
 
 # Expose port
 EXPOSE 8080
 
 # Run the application
-CMD ["./main"] 
+CMD ["./main"]

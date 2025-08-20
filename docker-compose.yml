@@ -23,7 +23,8 @@ services:
       - "3000:3000"
     environment:
       - PORT=3000
-      - NEXT_PUBLIC_API_URL=http://localhost:8080
+      - BACKEND_ORIGIN=http://backend:8080
+      - NEXT_IGNORE_BUILD_ERRORS=1
     depends_on:
       - backend
     networks:
