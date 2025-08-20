@@ -36,32 +36,43 @@ social-network/
 │   ├── cmd/
 │   │   └── server/
 │   │       └── main.go
+│   ├── data/
 │   ├── internal/
 │   │   ├── auth/
-│   │   ├── chat/
+│   │   ├── followers/
 │   │   ├── groups/
+│   │   ├── messages/
 │   │   ├── notifications/
 │   │   ├── posts/
-│   │   ├── profiles/
+│   │   ├── sessions/
 │   │   └── users/
 │   ├── pkg/
 │   │   ├── db/
-│   │   │   ├── migrations/
-│   │   │   │   └── sqlite/
-│   │   │   └── sqlite/
-│   │   │       └── sqlite.go
-│   │   ├── middleware/
 │   │   └── websocket/
 │   ├── static/
-│   ├── Dockerfile
-│   └── go.mod
+│   │   └── uploads/
+│   ├── go.mod
+│   └── go.sum
 ├── frontend/
+│   ├── app/
+│   │   ├── chat/
+│   │   ├── dashboard/
+│   │   ├── groups/
+│   │   ├── login/
+│   │   ├── posts/
+│   │   ├── profile/
+│   │   ├── register/
+│   │   └── users/
 │   ├── components/
-│   ├── pages/
+│   ├── lib/
+│   │   ├── api/
+│   │   └── utils/
 │   ├── public/
-│   ├── styles/
-│   ├── Dockerfile
-│   └── package.json
+│   ├── package.json
+│   └── package-lock.json
+├── scripts/
+│   ├── dev.bat
+│   └── dev.sh
 ├── docker-compose.yml
 └── README.md
 ```
@@ -154,6 +165,13 @@ go test ./...
 cd frontend
 npm test
 ```
+
+## Authors
+
+- Hawra Fadhel Abbas
+- Maryam Ali Hasan
+- Alya Hasan Aldaka
+- Khayria Husain Alhaiki
 
 ## License
 
