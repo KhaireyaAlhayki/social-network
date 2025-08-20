@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
-import { User } from "@/lib/types";
+import { User } from "../dashboard/types";
 import { Users, Paperclip, X } from "lucide-react";
 import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
 

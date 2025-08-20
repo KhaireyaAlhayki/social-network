@@ -45,6 +45,7 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
   const [groupLastMessageTimes, setGroupLastMessageTimes] = useState<Record<string, string>>({});
   const [processedMessageIds, setProcessedMessageIds] = useState<string[]>([]);
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
+  const [conversationLastMessageTimes, setConversationLastMessageTimes] = useState<Record<string, string>>({});
 
   // Normalize various timestamp formats (ISO string, epoch seconds/millis, numeric string)
   const normalizeTimestamp = useCallback((ts?: string | number | null): string => {
@@ -83,6 +84,12 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       const saved = localStorage.getItem(key);
       if (saved) setGroupLastMessageTimes(JSON.parse(saved));
     } catch {}
+
+    try {
+      const key = `conversationLastMessageTimes_${user.id}`;
+      const saved = localStorage.getItem(key);
+      if (saved) setConversationLastMessageTimes(JSON.parse(saved));
+    } catch {}
   }, [user]);
 
   // Persist to localStorage when counts change
@@ -97,6 +104,12 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     const key = `groupLastMessageTimes_${user.id}`;
     localStorage.setItem(key, JSON.stringify(groupLastMessageTimes));
   }, [groupLastMessageTimes, user]);
+
+  useEffect(() => {
+    if (!user) return;
+    const key = `conversationLastMessageTimes_${user.id}`;
+    localStorage.setItem(key, JSON.stringify(conversationLastMessageTimes));
+  }, [conversationLastMessageTimes, user]);
 
   // Fetch eligible users and groups when user changes
   useEffect(() => {
@@ -138,10 +151,24 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       return () => clearTimeout(timer);
     }
 
-    if (lastMessage.type === "private_message" && lastMessage.sender_id !== user.id) {
+    if (lastMessage.type === "private_message") {
       const messageId =
         lastMessage.message_id || lastMessage.id || `${lastMessage.sender_id}-${lastMessage.timestamp}`;
-      if (!processedMessageIds.includes(messageId)) {
+      
+      // Update last message time for this conversation
+      const conversationId = lastMessage.sender_id === user.id ? lastMessage.recipient_id : lastMessage.sender_id;
+      const incomingTs = normalizeTimestamp(lastMessage.timestamp);
+      
+      setConversationLastMessageTimes(prev => {
+        const prevTs = prev[conversationId];
+        if (!prevTs || new Date(incomingTs).getTime() > new Date(prevTs).getTime()) {
+          return { ...prev, [conversationId]: incomingTs };
+        }
+        return prev;
+      });
+
+      // Only process unread counts for received messages
+      if (lastMessage.sender_id !== user.id && !processedMessageIds.includes(messageId)) {
         setProcessedMessageIds((prev) => [...prev, messageId].slice(-1000));
         setUnreadCounts((prev) => {
           const next = {
@@ -201,8 +228,19 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
   }, [lastMessage, user, processedMessageIds, chatState, updateEligibleUsers]);
 
   const handleMessageActivity = useCallback(
-    (userId: string) => {
+    (userId: string, isNewMessage: boolean = false) => {
       setRecentConversations((prev) => [userId, ...prev.filter((id) => id !== userId)]);
+      
+      // Only update the last message time if this is a new message being sent
+      if (isNewMessage) {
+        const now = new Date().toISOString();
+        setConversationLastMessageTimes(prev => ({
+          ...prev,
+          [userId]: now
+        }));
+      }
+      
+      // Always clear unread count when opening a conversation
       setUnreadCounts((prev) => {
         const next = { ...prev, private: { ...prev.private, [userId]: 0 } };
         if (user) {
@@ -240,6 +278,14 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
 
   const orderedEligibleUsers = useMemo(() => {
     return [...eligibleUsers].sort((a, b) => {
+      const aTime = conversationLastMessageTimes[a.id] ? new Date(conversationLastMessageTimes[a.id]).getTime() : 0;
+      const bTime = conversationLastMessageTimes[b.id] ? new Date(conversationLastMessageTimes[b.id]).getTime() : 0;
+      
+      // Sort by most recent message first
+      if (aTime > bTime) return -1;
+      if (aTime < bTime) return 1;
+      
+      // Fall back to recent conversations if timestamps are equal or not available
       const aIdx = recentConversations.indexOf(a.id);
       const bIdx = recentConversations.indexOf(b.id);
       if (aIdx === -1 && bIdx === -1) return 0;
@@ -247,7 +293,7 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       if (bIdx === -1) return -1;
       return aIdx - bIdx;
     });
-  }, [eligibleUsers, recentConversations]);
+  }, [eligibleUsers, recentConversations, conversationLastMessageTimes]);
 
   const sortedUserGroups = useMemo(() => {
     return [...userGroups].sort((a, b) => {

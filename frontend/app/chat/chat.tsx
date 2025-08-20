@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from "react";
 import { useWebSocket } from "@/lib/useWebSocket";
-import { User } from "@/lib/types";
+import { User } from "../dashboard/types";
 import { Paperclip, X } from "lucide-react";
 import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
 
@@ -15,7 +15,7 @@ interface ChatProps {
   currentUser: User;
   recipient: User;
   onClose: () => void;
-  onMessageActivity?: (userId: string) => void;
+  onMessageActivity?: (userId: string, isNewMessage?: boolean) => void;
 }
 
 export default function Chat({ currentUser, recipient, onClose, onMessageActivity }: ChatProps) {
@@ -150,17 +150,23 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
       timestamp: Date.now()
     }]);
     
+    // Notify parent component about the new message being sent
+    if (onMessageActivity) {
+      onMessageActivity(recipient.id, true);
+    }
+    
     setInput("");
   };
 
-  // Call onMessageActivity when a new message is received
+  // Call onMessageActivity when a new message is received or sent
   const lastProcessedMessageRef = useRef<string | null>(null);
   
   useEffect(() => {
     if (messages.length > 0 && onMessageActivity) {
       const lastMsg = messages[messages.length - 1];
+      // Only trigger for received messages (not our own)
       if (lastMsg.sender_id === recipient.id && lastMsg.id !== lastProcessedMessageRef.current) {
-        onMessageActivity(recipient.id);
+        onMessageActivity(recipient.id, false);
         lastProcessedMessageRef.current = lastMsg.id;
       }
     }
