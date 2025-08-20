@@ -150,17 +150,9 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
     
     attemptConnection();
 
-    // Add component-specific listeners
-    const messageListener = (message: any) => {
-      console.log('[WS] Global message received:', message);
-      setLastMessage(message);
-    };
-    messageListeners.add(messageListener);
-
     return () => {
       console.log('[WS] Cleaning up WebSocket listeners');
       // Cleanup listeners when component unmounts
-      messageListeners.delete(messageListener);
       // Clear reconnection timeout
       if (reconnectTimeoutRef.current) {
         console.log('[WS] Clearing reconnection timeout');

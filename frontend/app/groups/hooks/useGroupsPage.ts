@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import axios from "axios";
 import toast from "react-hot-toast";
 import { useWebSocket } from "../../../lib/useWebSocket";
@@ -14,6 +14,8 @@ export function useGroupsPage() {
   const [activeTab, setActiveTab] = useState<"all" | "my-groups" | "invitations">("all");
   const [user, setUser] = useState<User | null>(null);
   const { lastMessage } = useWebSocket();
+  // Track last handled WS message to avoid duplicate handling on mount when navigating back
+  const lastHandledMessageKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (activeTab === "invitations") {
@@ -35,6 +37,40 @@ export function useGroupsPage() {
   // Handle real-time WebSocket messages for group invitations and join requests
   useEffect(() => {
     if (!lastMessage) return;
+
+    // Build a stable key to detect duplicates
+    let messageKey: string;
+    if (
+      lastMessage.type === "member_joined" &&
+      lastMessage.data &&
+      (lastMessage.data.user_id || lastMessage.data.member_id) &&
+      (lastMessage.data.group_id || lastMessage.data.groupId)
+    ) {
+      const uid = String(lastMessage.data.user_id || lastMessage.data.member_id);
+      const gid = String(lastMessage.data.group_id || lastMessage.data.groupId);
+      messageKey = `member_joined:${uid}:${gid}`;
+    } else {
+      const keyParts = [lastMessage.type];
+      if (lastMessage.id) keyParts.push(String(lastMessage.id));
+      else if (lastMessage.timestamp) keyParts.push(String(lastMessage.timestamp));
+      else if (lastMessage.data) keyParts.push(JSON.stringify(lastMessage.data));
+      messageKey = keyParts.join(":");
+    }
+
+    // If we've already handled this exact message in this mount, skip
+    if (lastHandledMessageKeyRef.current === messageKey) return;
+
+    // Also check persisted keys to avoid re-handling when revisiting the tab
+    try {
+      const persistedRaw = sessionStorage.getItem("groups_handledWS_keys");
+      if (persistedRaw) {
+        const arr: string[] = JSON.parse(persistedRaw);
+        if (arr.includes(messageKey)) return;
+      }
+    } catch {
+      // ignore storage errors
+    }
+
     if (lastMessage.type === "group_invite" || lastMessage.type === "group_join_request") {
       fetchReceivedInvitations();
     } else if (lastMessage.type === "member_joined") {
@@ -55,6 +91,19 @@ export function useGroupsPage() {
       } else {
         fetchReceivedInvitations();
       }
+    }
+
+    // Mark this message as handled
+    lastHandledMessageKeyRef.current = messageKey;
+    try {
+      const persistedRaw = sessionStorage.getItem("groups_handledWS_keys");
+      const arr: string[] = persistedRaw ? JSON.parse(persistedRaw) : [];
+      arr.push(messageKey);
+      // keep last 50
+      const trimmed = arr.slice(-50);
+      sessionStorage.setItem("groups_handledWS_keys", JSON.stringify(trimmed));
+    } catch {
+      // ignore storage errors
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lastMessage]);

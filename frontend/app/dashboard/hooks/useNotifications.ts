@@ -116,16 +116,31 @@ export function useNotifications({
     }
     setShowNotifications(false);
 
+    // Helper: click a tab when it becomes available to avoid races
+    const clickWhenAvailable = (selector: string, timeoutMs = 2000, intervalMs = 50) => {
+      const start = Date.now();
+      const tryClick = () => {
+        const el = document.querySelector(selector) as HTMLElement | null;
+        if (el) {
+          el.click();
+          return;
+        }
+        if (Date.now() - start < timeoutMs) {
+          setTimeout(tryClick, intervalMs);
+        }
+      };
+      // Kick off immediately and retry until found or timeout
+      setTimeout(tryClick, 0);
+    };
+
     switch (notification.type) {
       case 'group_event':
         if (notification.related_id) {
           onSetPage('groups');
           onSetSelectedGroupId(notification.related_id);
           router.push('/dashboard?tab=groups');
-          setTimeout(() => {
-            const eventsTab = document.querySelector('[data-tab="events"]') as HTMLElement;
-            if (eventsTab) eventsTab.click();
-          }, 100);
+          // Robustly switch to Events tab after navigation/render
+          clickWhenAvailable('[data-tab="events"]');
         }
         break;
       case 'group_invite':
@@ -133,10 +148,7 @@ export function useNotifications({
       case 'join_request': {
         onSetPage('groups');
         router.push('/dashboard?tab=groups');
-        setTimeout(() => {
-          const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
-          if (invitationsTab) invitationsTab.click();
-        }, 100);
+        clickWhenAvailable('[data-tab="invitations"]');
         break;
       }
       case 'group_join_request': {
@@ -157,10 +169,7 @@ export function useNotifications({
         // Base join request for creators -> open invitations tab
         onSetPage('groups');
         router.push('/dashboard?tab=groups');
-        setTimeout(() => {
-          const invitationsTab = document.querySelector('[data-tab="invitations"]') as HTMLElement;
-          if (invitationsTab) invitationsTab.click();
-        }, 100);
+        clickWhenAvailable('[data-tab="invitations"]');
         break;
       }
       case 'join_request_accepted':
