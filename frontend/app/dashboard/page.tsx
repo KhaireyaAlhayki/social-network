@@ -52,6 +52,7 @@ function DashboardContent() {
     handleOpenGroupChat,
     fetchUserGroups,
     updateEligibleUsers,
+    recordGroupActivity,
   } = useChatState({ user, lastMessage });
 
   // Navigation and URL sync handled in useDashboardNav
@@ -345,6 +346,7 @@ if (!user) {
         getAvatarUrl={getAvatarUrl}
         handleMessageActivity={handleMessageActivity}
         clearGroupUnreadCount={clearGroupUnreadCount}
+        recordGroupActivity={recordGroupActivity}
         sortedUserGroups={sortedUserGroups}
       />
     </div>

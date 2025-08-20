@@ -46,6 +46,28 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
   const [processedMessageIds, setProcessedMessageIds] = useState<string[]>([]);
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
 
+  // Normalize various timestamp formats (ISO string, epoch seconds/millis, numeric string)
+  const normalizeTimestamp = useCallback((ts?: string | number | null): string => {
+    if (ts === undefined || ts === null) return new Date().toISOString();
+    if (typeof ts === "number") {
+      const ms = ts < 1e12 ? ts * 1000 : ts; // treat small numbers as seconds
+      return new Date(ms).toISOString();
+    }
+    // string
+    const trimmed = ts.trim();
+    // numeric string
+    if (/^\d+$/.test(trimmed)) {
+      const num = parseInt(trimmed, 10);
+      const ms = num < 1e12 ? num * 1000 : num;
+      return new Date(ms).toISOString();
+    }
+    // attempt parse as date string
+    const d = new Date(trimmed);
+    if (!isNaN(d.getTime())) return d.toISOString();
+    // fallback now
+    return new Date().toISOString();
+  }, []);
+
   // Load from localStorage on mount / user change
   useEffect(() => {
     if (!user) return;
@@ -133,28 +155,41 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       }
     }
 
-    if (lastMessage.type === "group_message" && lastMessage.sender_id !== user.id) {
+    if (lastMessage.type === "group_message") {
+      const gid = String(lastMessage.group_id);
       const messageId =
-        lastMessage.message_id || lastMessage.id || `${lastMessage.group_id}-${lastMessage.sender_id}-${lastMessage.timestamp}`;
+        lastMessage.message_id || lastMessage.id || `${gid}-${lastMessage.sender_id}-${lastMessage.timestamp}`;
+
+      // Always update last message time for the group on receiver and sender.
+      // Only apply if newer than what we already have to avoid out-of-order regressions.
+      const incomingTs = normalizeTimestamp(
+        lastMessage.timestamp || lastMessage.created_at || lastMessage.sent_at || Date.now()
+      );
+      setGroupLastMessageTimes((prev) => {
+        const prevTs = prev[gid];
+        if (!prevTs || new Date(incomingTs).getTime() > new Date(prevTs).getTime()) {
+          return { ...prev, [gid]: incomingTs };
+        }
+        return prev;
+      });
+
+      // Only update unread counts once per unique message
       if (!processedMessageIds.includes(messageId)) {
         setProcessedMessageIds((prev) => [...prev, messageId].slice(-1000));
-        setGroupLastMessageTimes((prev) => ({
-          ...prev,
-          [lastMessage.group_id]: lastMessage.timestamp || new Date().toISOString(),
-        }));
-
-        const isGroupChatOpen =
-          chatState.isOpen && chatState.chatType === "group" && chatState.selectedGroupId === lastMessage.group_id;
-        if (!isGroupChatOpen) {
-          setUnreadCounts((prev) => {
-            const next = {
-              ...prev,
-              groups: { ...prev.groups, [lastMessage.group_id]: (prev.groups[lastMessage.group_id] || 0) + 1 },
-            };
-            const key = `unreadCounts_${user.id}`;
-            localStorage.setItem(key, JSON.stringify(next));
-            return next;
-          });
+        if (lastMessage.sender_id !== user.id) {
+          const isGroupChatOpen =
+            chatState.isOpen && chatState.chatType === "group" && chatState.selectedGroupId === gid;
+          if (!isGroupChatOpen) {
+            setUnreadCounts((prev) => {
+              const next = {
+                ...prev,
+                groups: { ...prev.groups, [gid]: (prev.groups[gid] || 0) + 1 },
+              };
+              const key = `unreadCounts_${user.id}`;
+              localStorage.setItem(key, JSON.stringify(next));
+              return next;
+            });
+          }
         }
       }
     }
@@ -192,6 +227,15 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       });
     },
     [user]
+  );
+
+  // Locally record group activity (used on sender side to ensure immediate sorting)
+  const recordGroupActivity = useCallback(
+    (groupId: string, timestamp?: string | number) => {
+      const ts = typeof timestamp === "number" ? new Date(timestamp).toISOString() : timestamp || new Date().toISOString();
+      setGroupLastMessageTimes((prev) => ({ ...prev, [groupId]: ts as string }));
+    },
+    []
   );
 
   const orderedEligibleUsers = useMemo(() => {
@@ -251,5 +295,6 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     // utilities
     fetchUserGroups,
     updateEligibleUsers,
+    recordGroupActivity,
   } as const;
 }

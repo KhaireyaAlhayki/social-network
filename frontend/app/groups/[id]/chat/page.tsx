@@ -64,7 +64,6 @@ export default function GroupChatPage() {
     // Check if accessed from dashboard via URL parameter
     const urlParams = new URLSearchParams(window.location.search)
     const fromDashboard = urlParams.get('from') === 'dashboard'
-    console.log('[DEBUG] From dashboard:', fromDashboard)
     setIsInIframe(fromDashboard)
   }, [groupId])
 

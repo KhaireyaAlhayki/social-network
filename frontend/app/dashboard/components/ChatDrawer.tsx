@@ -19,11 +19,12 @@ interface ChatDrawerProps {
   orderedEligibleUsers: ChatUser[];
   unreadCounts: { private: Record<string, number>; groups: Record<string, number> };
   user: { id: string; first_name: string; last_name: string; avatar_path?: string };
-  userGroups: Array<{ id: string; name: string; member_count?: number }>;
+  userGroups: Array<{ id: string; name: string; member_count?: number; avatar_path?: string }>;
   getAvatarUrl: (p?: string) => string | undefined;
   handleMessageActivity: (userId: string) => void;
   clearGroupUnreadCount: (groupId: string) => void;
-  sortedUserGroups: Array<{ id: string; name: string; member_count?: number }>;
+  recordGroupActivity: (groupId: string, timestamp?: string | number) => void;
+  sortedUserGroups: Array<{ id: string; name: string; member_count?: number; avatar_path?: string }>;
 }
 
 export default function ChatDrawer({
@@ -36,6 +37,7 @@ export default function ChatDrawer({
   getAvatarUrl,
   handleMessageActivity,
   clearGroupUnreadCount,
+  recordGroupActivity,
   sortedUserGroups,
 }: ChatDrawerProps) {
   if (!chatState.isOpen) return null;
@@ -210,8 +212,16 @@ export default function ChatDrawer({
                           className="w-full flex items-center space-x-3 p-3 rounded-xl hover:bg-gradient-to-r hover:from-secondary-50/70 hover:to-primary-50/70 text-left relative transition-all duration-300 hover:shadow-soft group"
                           style={{ animationDelay: `${index * 0.05}s` }}
                         >
-                          <div className="w-10 h-10 rounded-full bg-gradient-to-br from-secondary-500 to-primary-500 flex items-center justify-center shadow-soft group-hover:shadow-glow transition-all duration-300">
-                            <Users className="h-5 w-5 text-white" />
+                          <div className="w-10 h-10 rounded-full bg-neutral-200 flex items-center justify-center overflow-hidden shadow-soft group-hover:shadow-glow transition-all duration-300">
+                            {group.avatar_path ? (
+                              <img
+                                src={getAvatarUrl(group.avatar_path)}
+                                alt={group.name}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <Users className="h-5 w-5 text-white" />
+                            )}
                           </div>
                           <div className="flex-1">
                             <h5 className="font-medium text-neutral-900 text-sm group-hover:text-secondary-700 transition-colors duration-300">{group.name}</h5>
@@ -245,8 +255,13 @@ export default function ChatDrawer({
               currentUser={{ id: user.id, name: `${user.first_name} ${user.last_name}`, avatar: getAvatarUrl(user.avatar_path) }}
               groupId={chatState.selectedGroupId}
               groupName={userGroups.find((g) => g.id === chatState.selectedGroupId)?.name || "Group Chat"}
+              groupAvatarPath={userGroups.find((g) => g.id === chatState.selectedGroupId)?.avatar_path}
               onClose={() => setChatState((prev) => ({ ...prev, showUserList: true, selectedGroupId: undefined }))}
-              onMessageActivity={clearGroupUnreadCount}
+              onMessageActivity={(groupId) => {
+                // Clear unread and record activity locally to ensure immediate sorting on sender side
+                clearGroupUnreadCount(groupId);
+                recordGroupActivity(groupId, Date.now());
+              }}
             />
           ) : (
             <div className="flex items-center justify-center h-full text-neutral-500">

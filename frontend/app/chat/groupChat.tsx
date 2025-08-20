@@ -19,9 +19,10 @@ interface GroupChatProps {
   groupName: string;
   onClose: () => void;
   onMessageActivity?: (groupId: string) => void;
+  groupAvatarPath?: string;
 }
 
-export default function GroupChat({ currentUser, groupId, groupName, onClose, onMessageActivity }: GroupChatProps) {
+export default function GroupChat({ currentUser, groupId, groupName, onClose, onMessageActivity, groupAvatarPath }: GroupChatProps) {
   const { send, lastMessage, isConnected } = useWebSocket();
   const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [input, setInput] = useState("");
@@ -252,8 +253,16 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
       {/* Header */}
       <div className="bg-gray-100 p-3 border-b flex items-center">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center">
-            <Users className="h-4 w-4 text-white" />
+          <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center overflow-hidden">
+            {groupAvatarPath ? (
+              <img
+                src={getAvatarUrl(groupAvatarPath)}
+                alt={groupName}
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <Users className="h-4 w-4 text-white" />
+            )}
           </div>
           <div>
             <h3 className="font-medium">{groupName}</h3>

@@ -13,20 +13,16 @@ export default function FollowWSListener() {
     if (!lastMessage) return;
     
     // Debug log for ALL message types
-    console.log('[DEBUG] Message type:', lastMessage.type);
-    console.log('[DEBUG] Full message object:', JSON.stringify(lastMessage, null, 2));
+    // debug logs removed
     
     // Debug log for message notifications
     if (lastMessage.type === "private_message") {
-      console.log('[DEBUG] Private message - sender_name:', lastMessage.sender_name);
-      console.log('[DEBUG] Private message - sender_avatar:', lastMessage.sender_avatar);
+      // debug logs removed
     }
     
     // Debug log for group message notifications  
     if (lastMessage.type === "group_message") {
-      console.log('[DEBUG] Group message - sender_name:', lastMessage.sender_name);
-      console.log('[DEBUG] Group message - group_name:', lastMessage.group_name);
-      console.log('[DEBUG] Group message - group_avatar:', lastMessage.group_avatar);
+      // debug logs removed
     }
 
     // Group join/invite realtime notifications

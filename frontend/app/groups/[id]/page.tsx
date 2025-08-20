@@ -117,21 +117,16 @@ export default function GroupDetailPage({
     }
   }, [activeTab, group, fetchEvents, fetchPosts])
   const fetchGroupData = async () => {
-    console.log('[DEBUG] fetchGroupData called for groupId:', groupId)
     try {
       setLoading(true)
-      console.log('[DEBUG] Making API call to:', `http://localhost:8080/api/groups/${groupId}`)
       const response = await axios.get(`http://localhost:8080/api/groups/${groupId}`, {
         withCredentials: true
       })
-      console.log('[DEBUG] API response received:', response.data)
       setGroup(response.data)
-      console.log('[DEBUG] Group data set successfully')
     } catch (error: any) {
       console.error('[ERROR] Error fetching group:', error)
       console.error('[ERROR] Error details:', error.response?.data)
       toast.error('Failed to load group')
-      console.log('[DEBUG] Redirecting back to /groups due to error')
       router.push('/groups')
     } finally {
       setLoading(false)

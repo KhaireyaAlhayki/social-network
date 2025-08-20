@@ -534,8 +534,6 @@ func (r *Repository) CreateInvitation(invitation *GroupInvitation) error {
 	invitation.ID = uuid.New().String()
 	invitation.CreatedAt = time.Now()
 
-	log.Printf("[DEBUG] Creating invitation: ID=%s, GroupID=%s, InviterID=%s, InviteeID=%s, Status=%s", 
-		invitation.ID, invitation.GroupID, invitation.InviterID, invitation.InviteeID, invitation.Status)
 	
 	query := `
 		INSERT INTO group_invitations (id, group_id, inviter_id, invitee_id, status, created_at)
@@ -659,7 +657,6 @@ func (r *Repository) GetInvitationsByGroupID(groupID string) ([]*GroupInvitation
 
 // GetInvitationsByUserID gets all invitations received by a user (all statuses)
 func (r *Repository) GetInvitationsByUserID(userID string) ([]*GroupInvitation, error) {
-	log.Printf("[DEBUG] Fetching invitations for user: %s", userID)
 	
 	query := `
 		SELECT gi.id, gi.group_id, gi.inviter_id, gi.invitee_id, gi.status, gi.created_at,
@@ -703,7 +700,6 @@ func (r *Repository) GetInvitationsByUserID(userID string) ([]*GroupInvitation, 
 		invitations = append(invitations, invitation)
 	}
 
-	log.Printf("[DEBUG] Found %d invitations for user %s", len(invitations), userID)
 	return invitations, nil
 }
 
@@ -883,7 +879,6 @@ func (r *Repository) CreateJoinRequest(userID, groupID string) (*GroupInvitation
 	}
 
 	// Check if a join request already exists
-	log.Printf("[DEBUG] Checking for existing invitation: userID=%s, groupID=%s", userID, groupID)
 	existingInvitation, err := r.GetInvitationByUserAndGroup(userID, groupID)
 	log.Printf("[DEBUG] GetInvitationByUserAndGroup result: invitation=%+v, err=%v", existingInvitation, err)
 	if err == nil && existingInvitation != nil {
@@ -902,7 +897,6 @@ func (r *Repository) CreateJoinRequest(userID, groupID string) (*GroupInvitation
 	}
 
 	// Also clean up any other invitations for this user/group combination to be extra safe
-	log.Printf("[DEBUG] Cleaning up any remaining invitations for user %s in group %s", userID, groupID)
 	cleanupQuery := `DELETE FROM group_invitations WHERE group_id = ? AND (inviter_id = ? OR invitee_id = ?)`
 	result, err := r.db.Exec(cleanupQuery, groupID, userID, userID)
 	if err != nil {
