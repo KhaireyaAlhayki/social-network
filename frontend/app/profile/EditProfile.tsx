@@ -1,3 +1,5 @@
+"use client";
+
 import React, { useState } from "react";
 import api from "../../lib/axios";
 
@@ -16,6 +18,8 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
   const [avatar, setAvatar] = useState<File | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [showVisibilityConfirm, setShowVisibilityConfirm] = useState(false);
+  const [pendingIsPublic, setPendingIsPublic] = useState<boolean | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -89,7 +93,13 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
         <input
           type="checkbox"
           checked={isPublic}
-          onChange={e => setIsPublic(e.target.checked)}
+          onChange={e => {
+            const next = e.target.checked;
+            if (next !== isPublic) {
+              setPendingIsPublic(next);
+              setShowVisibilityConfirm(true);
+            }
+          }}
           title="Public Profile"
         />
       </div>
@@ -111,6 +121,37 @@ export default function EditProfile({ user, onClose, onProfileUpdated }: EditPro
           Cancel
         </button>
       </div>
+      {showVisibilityConfirm && (
+        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+          <div className="bg-white rounded-lg p-6 w-full max-w-md mx-4">
+            <h3 className="text-lg font-semibold text-gray-900 mb-4">Confirm Visibility Change</h3>
+            <p className="text-gray-600 mb-6">
+              {pendingIsPublic
+                ? "Make your profile public? Your profile and posts may be visible to everyone."
+                : "Make your profile private? Only approved followers will be able to see your profile and posts."}
+            </p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => setShowVisibilityConfirm(false)}
+                className="flex-1 px-4 py-2 text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200 transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingIsPublic !== null) setIsPublic(pendingIsPublic);
+                  setShowVisibilityConfirm(false);
+                }}
+                className="flex-1 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 transition-colors"
+              >
+                Yes
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </form>
   );
 }
