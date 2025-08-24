@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { useEffect } from "react";
+import { useRouter } from "next/navigation";
 import { Bell, LogOut, MessageCircle, User as UserIcon, Sparkles, Heart, Star } from "lucide-react";
 import React from "react";
 import NotificationsDropdown from "./NotificationsDropdown";
@@ -49,12 +51,18 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
   onMarkAllNotificationsAsRead,
   onNotificationClick,
 }) => {
+  const router = useRouter();
+  useEffect(() => {
+    router.prefetch("/");
+  }, [router]);
+
   return (
-    <header className="backdrop-blur-custom border-b border-neutral-200/50 sticky top-0 z-50 bg-white/80 shadow-soft">
+    <>
+    <header className="backdrop-blur-custom border-b border-neutral-200/50 fixed top-0 inset-x-0 z-50 bg-white/80 shadow-soft">
       <div className="container-custom">
         <div className="flex justify-between items-center h-16">
           <div className="flex items-center space-x-4">
-            <Link href="/dashboard" className="flex items-center space-x-3 group" aria-label="Go to Home">
+            <Link href="/" prefetch className="flex items-center space-x-3 group" aria-label="Go to Home">
               <div className="relative">
                 <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-secondary-500 rounded-xl shadow-glow flex items-center justify-center group-hover:scale-110 transition-all duration-300 group-hover:shadow-glow-lg">
                   <svg className="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 20 20">
@@ -129,6 +137,9 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
         </div>
       </div>
     </header>
+    {/* Spacer to offset the fixed header height */}
+    <div className="h-16" aria-hidden="true" />
+    </>
   );
 };
 

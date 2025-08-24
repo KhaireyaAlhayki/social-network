@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import axios from "axios";
+import axios from "../../../lib/axios";
 import toast from "react-hot-toast";
 import { useWebSocket } from "../../../lib/useWebSocket";
 import type { Group, GroupInvitation, User } from "../types";
@@ -110,7 +110,7 @@ export function useGroupsPage() {
 
   const fetchCurrentUser = async () => {
     try {
-      const response = await axios.get("http://localhost:8080/api/auth/me", { withCredentials: true });
+      const response = await axios.get("/api/auth/me");
       setUser(response.data);
     } catch (error) {
       console.error("Error fetching current user:", error);
@@ -121,7 +121,7 @@ export function useGroupsPage() {
     try {
       setLoading(true);
       const endpoint = activeTab === "my-groups" ? "/api/groups/my-groups" : "/api/groups";
-      const response = await axios.get(`http://localhost:8080${endpoint}`, { withCredentials: true });
+      const response = await axios.get(endpoint);
       const groupsData: Group[] = response.data || [];
       setGroups(groupsData);
     } catch (error) {
@@ -134,7 +134,7 @@ export function useGroupsPage() {
 
   const fetchReceivedInvitations = async () => {
     try {
-      const response = await axios.get("http://localhost:8080/api/groups/invitations", { withCredentials: true });
+      const response = await axios.get("/api/groups/invitations");
       setReceivedInvitations(response.data || []);
     } catch (error) {
       console.error("[ERROR] Frontend: Error fetching received invitations:", error);
@@ -143,7 +143,7 @@ export function useGroupsPage() {
 
   const fetchSentInvitations = async () => {
     try {
-      const response = await axios.get("http://localhost:8080/api/groups/invitations/sent", { withCredentials: true });
+      const response = await axios.get("/api/groups/invitations/sent");
       setSentInvitations(response.data || []);
     } catch (error) {
       console.error("Error fetching sent invitations:", error);
@@ -152,7 +152,7 @@ export function useGroupsPage() {
 
   const joinGroup = async (groupId: string) => {
     try {
-      await axios.post(`http://localhost:8080/api/groups/${groupId}/join`, {}, { withCredentials: true });
+      await axios.post(`/api/groups/${groupId}/join`, {});
       toast.success("Join request sent!");
       fetchGroups();
     } catch (error: any) {
@@ -164,7 +164,7 @@ export function useGroupsPage() {
 
   const cancelJoinRequest = async (groupId: string) => {
     try {
-      await axios.delete(`http://localhost:8080/api/groups/${groupId}/join`, { withCredentials: true });
+      await axios.delete(`/api/groups/${groupId}/join`);
       toast.success("Join request cancelled!");
       fetchGroups();
     } catch (error) {
@@ -175,11 +175,7 @@ export function useGroupsPage() {
 
   const acceptInvitation = async (invitationId: string) => {
     try {
-      await axios.post(
-        `http://localhost:8080/api/groups/invitations/${invitationId}/accept`,
-        {},
-        { withCredentials: true }
-      );
+      await axios.post(`/api/groups/invitations/${invitationId}/accept`, {});
       fetchReceivedInvitations();
       fetchGroups();
     } catch (error) {
@@ -190,11 +186,7 @@ export function useGroupsPage() {
 
   const rejectInvitation = async (invitationId: string) => {
     try {
-      await axios.post(
-        `http://localhost:8080/api/groups/invitations/${invitationId}/reject`,
-        {},
-        { withCredentials: true }
-      );
+      await axios.post(`/api/groups/invitations/${invitationId}/reject`, {});
       toast.success("Invitation rejected.");
       fetchReceivedInvitations();
     } catch (error) {

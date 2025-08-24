@@ -20,9 +20,10 @@ const DashboardTabs: React.FC<DashboardTabsProps> = ({
   onSelectProfile,
 }) => {
   return (
-    <nav className="backdrop-blur-custom border-b border-neutral-200/50 sticky top-16 z-40 bg-white/80 shadow-soft">
+    <>
+    <nav className="backdrop-blur-custom border-b border-neutral-200/50 fixed top-16 inset-x-0 z-40 bg-white/80 shadow-soft">
       <div className="container-custom">
-        <div className="flex space-x-1">
+        <div className="flex space-x-1 h-12 items-center">
           <button 
             onClick={onSelectHome} 
             className={`nav-link-creative group transition-all duration-300 ${
@@ -73,6 +74,9 @@ const DashboardTabs: React.FC<DashboardTabsProps> = ({
         </div>
       </div>
     </nav>
+    {/* Spacer to offset the fixed tabs bar height */}
+    <div className="h-12" aria-hidden="true" />
+    </>
   );
 };
 

@@ -1,5 +1,7 @@
+"use client";
+
 import { useCallback, useEffect, useState } from 'react'
-import axios from 'axios'
+import axios from '../../../../lib/axios'
 import toast from 'react-hot-toast'
 
 import type { Event, EventVoterDetails } from '../../../../types/group'
@@ -21,9 +23,7 @@ export function useEvents(groupId: string, isMember?: boolean) {
 
   const fetchEvents = useCallback(async () => {
     try {
-      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/events`, {
-        withCredentials: true
-      })
+      const response = await axios.get(`/api/groups/${groupId}/events`)
       setEvents(response.data || [])
     } catch (error: any) {
       console.error('Error fetching events:', error)
@@ -56,9 +56,7 @@ export function useEvents(groupId: string, isMember?: boolean) {
     }
 
     try {
-      await axios.post(`http://localhost:8080/api/groups/${groupId}/events`, newEvent, {
-        withCredentials: true
-      })
+      await axios.post(`/api/groups/${groupId}/events`, newEvent)
       toast.success('Event created successfully!')
       setNewEvent({ title: '', description: '', event_date: '', options: ['Going', 'Not Going'] })
       setShowCreateEventForm(false)
@@ -75,15 +73,11 @@ export function useEvents(groupId: string, isMember?: boolean) {
       const isAlreadySelected = currentEvent?.user_response?.option_id === optionId
 
       if (isAlreadySelected) {
-        await axios.delete(`http://localhost:8080/api/groups/${groupId}/events/${eventId}/respond`, {
-          withCredentials: true
-        })
+        await axios.delete(`/api/groups/${groupId}/events/${eventId}/respond`)
         toast.success(`Vote removed for: ${optionText}`)
       } else {
-        await axios.post(`http://localhost:8080/api/groups/${groupId}/events/${eventId}/respond`, {
+        await axios.post(`/api/groups/${groupId}/events/${eventId}/respond`, {
           option_id: optionId
-        }, {
-          withCredentials: true
         })
         toast.success(`Response updated: ${optionText}`)
       }
@@ -98,9 +92,7 @@ export function useEvents(groupId: string, isMember?: boolean) {
   const fetchEventVoterDetails = useCallback(async (eventId: string) => {
     try {
       setLoadingResults(eventId)
-      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/events/${eventId}/voters`, {
-        withCredentials: true
-      })
+      const response = await axios.get(`/api/groups/${groupId}/events/${eventId}/voters`)
       setVoterDetails(prev => ({ ...prev, [eventId]: response.data }))
     } catch (error: any) {
       console.error('Failed to fetch voter details:', error)
