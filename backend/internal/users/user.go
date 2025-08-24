@@ -154,8 +154,8 @@ func (r *Repository) CreateSession(userID, token string) error {
 }
 
 func (r *Repository) DeleteSessionByToken(token string) error {
-    _, err := r.db.Exec("DELETE FROM sessions WHERE token = ?", token)
-    return err
+	_, err := r.db.Exec("DELETE FROM sessions WHERE token = ?", token)
+	return err
 }
 
 func (r *Repository) GetUserIDByToken(token string) (string, error) {

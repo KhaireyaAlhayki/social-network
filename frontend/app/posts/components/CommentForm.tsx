@@ -1,8 +1,8 @@
 "use client";
 
-import { User as UserIcon, MessageCircle, Camera, Sparkles, Heart } from "lucide-react";
+import { User as UserIcon, MessageCircle, Camera, Sparkles, Heart, Smile } from "lucide-react";
 import { getAvatarUrl } from "@/lib/utils/avatar";
-import React from "react";
+import React, { useRef, useState } from "react";
 
 interface CommentFormProps {
   user: any | null;
@@ -25,6 +25,37 @@ export default function CommentForm({
   onSubmit,
   fileInputRef,
 }: CommentFormProps) {
+  const MAX_COMMENT_CHARS = 100;
+  const commentCharCount = (commentContent || '').length;
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const commentTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const EMOJIS = ["😀","😂","😍","🥰","😎","🤔","😭","👏","🔥","❤️","👍","🎉","😅","😁","😇","😊"];
+
+  const insertEmoji = (emoji: string) => {
+    const ta = commentTextareaRef.current;
+    if (!ta) {
+      const next = (commentContent + emoji).slice(0, MAX_COMMENT_CHARS);
+      setCommentContent(next);
+      return;
+    }
+    const start = ta.selectionStart ?? commentContent.length;
+    const end = ta.selectionEnd ?? commentContent.length;
+    const before = commentContent.slice(0, start);
+    const after = commentContent.slice(end);
+    let next = (before + emoji + after);
+    if (next.length > MAX_COMMENT_CHARS) {
+      next = next.slice(0, MAX_COMMENT_CHARS);
+    }
+    const newCaret = Math.min(before.length + emoji.length, next.length);
+    setCommentContent(next);
+    setTimeout(() => {
+      if (commentTextareaRef.current) {
+        commentTextareaRef.current.focus();
+        commentTextareaRef.current.selectionStart = newCaret;
+        commentTextareaRef.current.selectionEnd = newCaret;
+      }
+    }, 0);
+  };
   return (
     <div className="card card-creative p-6 mb-6 relative overflow-hidden">
       {/* Background pattern inside the card */}
@@ -51,15 +82,21 @@ export default function CommentForm({
               </div>
             )}
             <textarea
-              className="input-creative resize-none w-full focus:shadow-glow transition-all duration-300"
-              rows={2}
+              className="input-creative resize-y w-full min-h-[60px] max-h-[300px] focus:shadow-glow transition-all duration-300"
+              rows={3}
               placeholder="Write a comment..."
               value={commentContent}
-              onChange={e => setCommentContent(e.target.value)}
+              maxLength={MAX_COMMENT_CHARS}
+              onChange={e => {
+                const val = e.target.value.slice(0, MAX_COMMENT_CHARS);
+                setCommentContent(val);
+              }}
+              ref={commentTextareaRef}
             />
+            
           </div>
           
-          <div className="flex items-center space-x-3 mb-4">
+          <div className="flex items-center space-x-3 mb-4 relative">
             <label htmlFor="comment-image" className="flex items-center gap-2 text-sm font-medium text-neutral-600 hover:text-primary-600 transition-colors duration-300 cursor-pointer">
               <Camera className="w-4 h-4" />
               Add Photo or GIF
@@ -67,34 +104,56 @@ export default function CommentForm({
             <input
               id="comment-image"
               type="file"
-              accept="image/*,image/gif"
               ref={fileInputRef}
+              accept="image/*"
               className="hidden"
-              onChange={e => {
-                if (e.target.files && e.target.files[0]) {
-                  setCommentImage(e.target.files[0]);
-                } else {
-                  setCommentImage(null);
-                }
-              }}
+              onChange={(e) => setCommentImage(e.target.files && e.target.files[0] ? e.target.files![0] : null)}
             />
-            {commentImage && (
-              <>
-                <span className="text-xs text-neutral-500 bg-neutral-100 px-2 py-1 rounded-full">{commentImage.name}</span>
+            <div className="ml-auto flex items-center gap-3 text-xs text-neutral-500">
+              {commentImage && (
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-neutral-600 bg-neutral-100 px-2 py-1 rounded-full">{commentImage.name}</span>
+                  <button
+                    type="button"
+                    className="px-3 py-1 bg-gradient-to-r from-error-100 to-error-200 text-error-600 rounded-full hover:from-error-200 hover:to-error-300 transition-all duration-300 hover:scale-105 shadow-soft"
+                    onClick={() => {
+                      setCommentImage(null);
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                    }}
+                  >
+                    Remove
+                  </button>
+                </div>
+              )}
+              <div className="relative">
                 <button
                   type="button"
-                  className="px-3 py-1 bg-gradient-to-r from-error-100 to-error-200 text-error-600 rounded-full hover:from-error-200 hover:to-error-300 transition-all duration-300 hover:scale-105 shadow-soft"
-                  onClick={() => {
-                    setCommentImage(null);
-                    if (fileInputRef.current) fileInputRef.current.value = '';
-                  }}
+                  className="p-1.5 rounded-full hover:bg-neutral-100 border border-neutral-200 text-neutral-600 transition focus:outline-none focus:ring-2 focus:ring-primary-200"
+                  aria-label="Add emoji"
+                  title="Add emoji"
+                  onClick={() => setShowEmojiPicker(v => !v)}
                 >
-                  Remove
+                  <Smile className="w-4 h-4" />
                 </button>
-              </>
-            )}
+                {showEmojiPicker && (
+                  <div className="absolute right-0 z-20 mt-2 w-52 p-2 bg-white border border-neutral-200 rounded-xl shadow-soft grid grid-cols-8 gap-1">
+                    {EMOJIS.map(e => (
+                      <button
+                        key={e}
+                        type="button"
+                        className="text-xl leading-none hover:scale-110 transition"
+                        onClick={() => insertEmoji(e)}
+                        aria-label={`Insert ${e}`}
+                      >
+                        {e}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+              <div className="text-neutral-500"><span className="tabular-nums">{commentCharCount}</span>/{MAX_COMMENT_CHARS} <span className="text-neutral-400">characters</span></div>
+            </div>
           </div>
-          
           {commentImage && (
             <div className="mb-4">
               <img

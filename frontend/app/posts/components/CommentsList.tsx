@@ -59,7 +59,7 @@ export default function CommentsList({ comments }: CommentsListProps) {
           </div>
           
           <div className="ml-13">
-            <p className="text-neutral-700 mb-3 leading-relaxed">{comment.content}</p>
+            <p className="text-neutral-700 mb-3 leading-relaxed break-words whitespace-pre-wrap">{comment.content}</p>
             {comment.image_path && (
               <div className="mb-2">
                 <img 

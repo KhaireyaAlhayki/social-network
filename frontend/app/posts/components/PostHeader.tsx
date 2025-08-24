@@ -64,7 +64,7 @@ export default function PostHeader({ post }: PostHeaderProps) {
           </div>
         </div>
         
-        <p className="text-neutral-800 mb-4 text-base leading-relaxed">{post.content}</p>
+        <p className="text-neutral-800 mb-4 text-base leading-relaxed break-words whitespace-pre-wrap">{post.content}</p>
         
         {post.image_path && (
           <div className="mb-4">

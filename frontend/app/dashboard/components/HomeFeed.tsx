@@ -1,8 +1,8 @@
 "use client";
 
-import { useMemo, RefObject } from "react";
+import { RefObject, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { User as LucideUser, MessageCircle, Sparkles, Heart, Star, Camera, Shield } from "lucide-react";
+import { User as LucideUser, MessageCircle, Sparkles, Heart, Star, Camera, Shield, Smile } from "lucide-react";
 
 type Privacy = "public" | "almost_private" | "private";
 
@@ -64,6 +64,40 @@ export default function HomeFeed({
   getAvatarUrl,
   onGoToPeople,
 }: HomeFeedProps) {
+  const router = useRouter();
+  const MAX_POST_CHARS = 100;
+  const postCharCount = (postContent || "").length;
+  const [showEmojiPicker, setShowEmojiPicker] = useState(false);
+  const postTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const EMOJIS = ["😀","😂","😍","🥰","😎","🤔","😭","👏","🔥","❤️","👍","🎉","😅","😁","😇","😊"];
+
+  const insertEmoji = (emoji: string) => {
+    const ta = postTextareaRef.current;
+    if (!ta) {
+      // Fallback: append
+      const next = (postContent + emoji).slice(0, MAX_POST_CHARS);
+      setPostContent(next);
+      return;
+    }
+    const start = ta.selectionStart ?? postContent.length;
+    const end = ta.selectionEnd ?? postContent.length;
+    const before = postContent.slice(0, start);
+    const after = postContent.slice(end);
+    let next = (before + emoji + after);
+    if (next.length > MAX_POST_CHARS) {
+      next = next.slice(0, MAX_POST_CHARS);
+    }
+    const newCaret = Math.min(before.length + emoji.length, next.length);
+    setPostContent(next);
+    // Restore caret after state update
+    setTimeout(() => {
+      if (postTextareaRef.current) {
+        postTextareaRef.current.focus();
+        postTextareaRef.current.selectionStart = newCaret;
+        postTextareaRef.current.selectionEnd = newCaret;
+      }
+    }, 0);
+  };
   return (
     <div className="lg:col-span-2">
       <div className="card card-creative p-8 mb-8 animate-fade-in relative overflow-hidden">
@@ -89,11 +123,45 @@ export default function HomeFeed({
               <textarea
                 id="post-content"
                 placeholder="What's on your mind?"
-                className="input-creative resize-none w-full min-h-[80px] text-base focus:shadow-glow transition-all duration-300"
+                className="input-creative resize-y w-full min-h-[80px] max-h-[400px] text-base focus:shadow-glow transition-all duration-300"
                 rows={3}
                 value={postContent}
-                onChange={e => setPostContent(e.target.value)}
+                maxLength={MAX_POST_CHARS}
+                onChange={e => {
+                  const val = e.target.value.slice(0, MAX_POST_CHARS);
+                  setPostContent(val);
+                }}
+                ref={postTextareaRef}
               />
+              <div className="mt-1 flex items-center justify-between text-xs text-neutral-500 relative">
+                <div className="relative">
+                  <button
+                    type="button"
+                    className="p-1.5 rounded-full hover:bg-neutral-100 border border-neutral-200 text-neutral-600 transition focus:outline-none focus:ring-2 focus:ring-primary-200"
+                    aria-label="Add emoji"
+                    title="Add emoji"
+                    onClick={() => setShowEmojiPicker(v => !v)}
+                  >
+                    <Smile className="w-4 h-4" />
+                  </button>
+                  {showEmojiPicker && (
+                    <div className="absolute z-20 mt-2 w-52 p-2 bg-white border border-neutral-200 rounded-xl shadow-soft grid grid-cols-8 gap-1">
+                      {EMOJIS.map(e => (
+                        <button
+                          key={e}
+                          type="button"
+                          className="text-xl leading-none hover:scale-110 transition"
+                          onClick={() => insertEmoji(e)}
+                          aria-label={`Insert ${e}`}
+                        >
+                          {e}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                <div className="text-neutral-500"><span className="tabular-nums">{postCharCount}</span>/{MAX_POST_CHARS} <span className="text-neutral-400">characters</span></div>
+              </div>
             </div>
           </div>
 
@@ -322,7 +390,7 @@ export default function HomeFeed({
                   <p className="text-xs text-neutral-500">{new Date(post.created_at).toLocaleString()}</p>
                 </div>
               </div>
-              <p className="text-neutral-800 mb-4 text-base leading-relaxed">{post.content}</p>
+              <p className="text-neutral-800 mb-4 text-base leading-relaxed break-words whitespace-pre-wrap">{post.content}</p>
               {post._isOptimistic && post.image_preview_url ? (
                 <img src={post.image_preview_url} alt="Post preview" className="max-w-full rounded-xl border shadow-soft mb-4 hover:shadow-glow transition-all duration-300" />
               ) : post.image_path ? (
@@ -332,7 +400,7 @@ export default function HomeFeed({
                 <div className="badge badge-creative">
                   {post.privacy === 'public' ? '🌍 Public' : post.privacy === 'almost_private' ? '👥 Followers Only' : '🔒 Private'}
                 </div>
-                <button onClick={() => location.assign(`/posts/${post.id}`)} className="btn btn-ghost btn-sm hover:bg-gradient-to-r hover:from-primary-50 hover:to-secondary-50 hover:shadow-soft transition-all duration-300">
+                <button onClick={() => router.push(`/posts/${post.id}`)} className="btn btn-ghost btn-sm hover:bg-gradient-to-r hover:from-primary-50 hover:to-secondary-50 hover:shadow-soft transition-all duration-300">
                   <MessageCircle className="h-4 w-4 mr-2" />
                   <span>Comment{post.comment_count === 1 ? '' : 's'} ({post.comment_count ?? 0})</span>
                 </button>
