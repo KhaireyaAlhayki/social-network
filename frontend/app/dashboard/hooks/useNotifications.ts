@@ -133,12 +133,18 @@ export function useNotifications({
       setTimeout(tryClick, 0);
     };
 
+    const pushDashboard = (subpath: string) => {
+      if (typeof window !== 'undefined') {
+        window.history.pushState({}, '', `/dashboard${subpath}`);
+      }
+    };
+
     switch (notification.type) {
       case 'group_event':
         if (notification.related_id) {
           onSetPage('groups');
           onSetSelectedGroupId(notification.related_id);
-          router.push('/dashboard?tab=groups');
+          pushDashboard('/groups');
           // Robustly switch to Events tab after navigation/render
           clickWhenAvailable('[data-tab="events"]');
         }
@@ -147,7 +153,7 @@ export function useNotifications({
       case 'group_invitation':
       case 'join_request': {
         onSetPage('groups');
-        router.push('/dashboard?tab=groups');
+        pushDashboard('/groups');
         clickWhenAvailable('[data-tab="invitations"]');
         break;
       }
@@ -158,17 +164,17 @@ export function useNotifications({
         if (isAccepted && notification.related_id) {
           onSetPage('groups');
           onSetSelectedGroupId(notification.related_id);
-          router.push('/dashboard?tab=groups');
+          pushDashboard('/groups');
           break;
         }
         if (isRejected) {
           onSetPage('groups');
-          router.push('/dashboard?tab=groups');
+          pushDashboard('/groups');
           break;
         }
         // Base join request for creators -> open invitations tab
         onSetPage('groups');
-        router.push('/dashboard?tab=groups');
+        pushDashboard('/groups');
         clickWhenAvailable('[data-tab="invitations"]');
         break;
       }
@@ -176,12 +182,12 @@ export function useNotifications({
         if (notification.related_id) {
           onSetPage('groups');
           onSetSelectedGroupId(notification.related_id);
-          router.push('/dashboard?tab=groups');
+          pushDashboard('/groups');
         }
         break;
       case 'follow_request':
         onSetPage('profile');
-        router.push('/dashboard?tab=profile');
+        pushDashboard('/profile');
         break;
       case 'new_follower':
         if (notification.related_id) {
@@ -196,7 +202,7 @@ export function useNotifications({
         break;
       case 'group_post':
         if (notification.related_id) {
-          router.push(`/groups/${notification.related_id}?tab=posts`);
+          router.push(`/groups/${notification.related_id}`);
         }
         break;
       case 'post_comment':

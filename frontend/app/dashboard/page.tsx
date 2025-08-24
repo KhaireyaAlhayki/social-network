@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { useWebSocket } from '../../lib/useWebSocket';
 import ChatDrawer from './components/ChatDrawer';
@@ -31,7 +31,7 @@ interface Follower {
 function DashboardContent() {
   // All hooks at the top
   const { send, lastMessage, userStatus, isConnected } = useWebSocket(); // Get WebSocket message
-  const searchParams = useSearchParams();
+  
   const [selectedUserProfileId, setSelectedUserProfileId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const { user, setUser, loading, setLoading, checkAuth, handleLogout } = useAuth();
@@ -305,10 +305,22 @@ if (!user) {
         <DashboardMainContent
           selectedPage={selectedPage}
           selectedUserProfileId={selectedUserProfileId}
-          onBackFromUserProfile={() => { setSelectedUserProfileId(null); setSelectedPage('home'); router.push('/dashboard?tab=home'); }}
+          onBackFromUserProfile={() => {
+            setSelectedUserProfileId(null);
+            setSelectedPage('home');
+            if (typeof window !== 'undefined') {
+              window.history.pushState({}, '', '/dashboard');
+            }
+          }}
           groups={{
             selectedGroupId,
-            onBack: () => { setSelectedGroupId(null); router.push('/dashboard?tab=groups'); },
+            onBack: () => {
+              setSelectedGroupId(null);
+              setSelectedPage('groups');
+              if (typeof window !== 'undefined') {
+                window.history.pushState({}, '', '/dashboard/groups');
+              }
+            },
             onSelectGroup: setSelectedGroupId,
             groupUnreadCounts: unreadCounts.groups,
             onOpenGroupChat: handleOpenGroupChat,

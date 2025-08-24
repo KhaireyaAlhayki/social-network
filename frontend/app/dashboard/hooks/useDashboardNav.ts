@@ -1,43 +1,44 @@
 import { useEffect, useState, useCallback } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
 
 export type DashboardTab = 'home' | 'profile' | 'people' | 'groups' | 'user_profile';
 
 export function useDashboardNav() {
-  const router = useRouter();
-  const searchParams = useSearchParams();
   const [selectedPage, setSelectedPage] = useState<DashboardTab>('home');
 
-  // Initialize from URL and keep URL in sync
-  useEffect(() => {
-    const tab = searchParams.get('tab');
-    if (tab === 'groups' || tab === 'people' || tab === 'profile' || tab === 'home') {
-      setSelectedPage(tab as DashboardTab);
-    } else {
-      setSelectedPage('home');
-      if (!tab) router.replace('/dashboard?tab=home');
-    }
-  }, [searchParams, router]);
-
-  // Handle browser back/forward navigation
-  useEffect(() => {
-    const handlePopState = () => {
-      const urlParams = new URLSearchParams(window.location.search);
-      const tab = urlParams.get('tab');
-      if (tab === 'groups' || tab === 'people' || tab === 'profile' || tab === 'home') {
-        setSelectedPage(tab as DashboardTab);
-      } else {
-        setSelectedPage('home');
-      }
-    };
-    window.addEventListener('popstate', handlePopState);
-    return () => window.removeEventListener('popstate', handlePopState);
+  // Helper to map current location to tab
+  const deriveFromPath = useCallback((): DashboardTab => {
+    if (typeof window === 'undefined') return 'home';
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    const base = parts[0];
+    const sub = parts[1];
+    if (base !== 'dashboard') return 'home';
+    if (!sub) return 'home';
+    if (sub === 'people' || sub === 'groups' || sub === 'profile') return sub as DashboardTab;
+    return 'home';
   }, []);
 
-  const goHome = useCallback(() => { setSelectedPage('home'); router.push('/dashboard?tab=home'); }, [router]);
-  const goPeople = useCallback(() => { setSelectedPage('people'); router.push('/dashboard?tab=people'); }, [router]);
-  const goGroups = useCallback(() => { setSelectedPage('groups'); router.push('/dashboard?tab=groups'); }, [router]);
-  const goProfile = useCallback(() => { setSelectedPage('profile'); router.push('/dashboard?tab=profile'); }, [router]);
+  // Initialize from URL and attach popstate to support back/forward without remount
+  useEffect(() => {
+    setSelectedPage(deriveFromPath());
+    const onPop = () => setSelectedPage(deriveFromPath());
+    if (typeof window !== 'undefined') {
+      window.addEventListener('popstate', onPop);
+      return () => window.removeEventListener('popstate', onPop);
+    }
+  }, [deriveFromPath]);
+
+  // Navigation helpers now push to subpaths
+  const pushState = (path: string) => {
+    if (typeof window !== 'undefined') {
+      window.history.pushState({}, '', path);
+    }
+  };
+
+  const goHome = useCallback(() => { setSelectedPage('home'); pushState('/dashboard'); }, []);
+  const goPeople = useCallback(() => { setSelectedPage('people'); pushState('/dashboard/people'); }, []);
+  const goGroups = useCallback(() => { setSelectedPage('groups'); pushState('/dashboard/groups'); }, []);
+  const goProfile = useCallback(() => { setSelectedPage('profile'); pushState('/dashboard/profile'); }, []);
 
   return { selectedPage, setSelectedPage, goHome, goPeople, goGroups, goProfile };
 }
+

@@ -54,7 +54,7 @@ const DashboardHeader: React.FC<DashboardHeaderProps> = ({
       <div className="container-custom">
         <div className="flex justify-between items-center h-16">
           <div className="flex items-center space-x-4">
-            <Link href="/dashboard?tab=home" className="flex items-center space-x-3 group" aria-label="Go to Home">
+            <Link href="/dashboard" className="flex items-center space-x-3 group" aria-label="Go to Home">
               <div className="relative">
                 <div className="w-10 h-10 bg-gradient-to-br from-primary-500 to-secondary-500 rounded-xl shadow-glow flex items-center justify-center group-hover:scale-110 transition-all duration-300 group-hover:shadow-glow-lg">
                   <svg className="w-6 h-6 text-white" fill="currentColor" viewBox="0 0 20 20">

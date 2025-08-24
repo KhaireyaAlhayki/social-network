@@ -1,5 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
 import axios from "../../lib/axios";
 
@@ -32,6 +34,7 @@ import FollowSection from "./FollowSection";
 import UserPosts from "./UserPosts";
 
 export const ProfilePage: React.FC = () => {
+  const pathname = usePathname();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -86,6 +89,17 @@ export const ProfilePage: React.FC = () => {
 
   return (
     <div className="max-w-4xl mx-auto mt-10 px-4">
+      {/* Return to Home button (hidden on /dashboard routes) */}
+      {!pathname.startsWith("/dashboard") && (
+        <div className="mb-4">
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            Return to Home
+          </Link>
+        </div>
+      )}
       {editing && profile && (
         <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-30 z-50">
           <div className="bg-white rounded-lg p-6 shadow-xl w-full max-w-lg">
@@ -187,4 +201,9 @@ export const ProfilePage: React.FC = () => {
       </div>
     </div>
   );
+}
+
+// Default export required by Next.js App Router
+export default function Page() {
+  return <ProfilePage />;
 }

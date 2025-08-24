@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
+import Link from 'next/link'
+import { usePathname } from 'next/navigation'
  
 import GroupSearch from '../../components/GroupSearch'
 import GroupsTabs from './components/GroupsTabs'
@@ -16,6 +18,7 @@ interface GroupsPageProps {
 }
 
 export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
+  const pathname = usePathname();
   const {
     groups,
     receivedInvitations,
@@ -78,6 +81,17 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto px-4 py-8">
+        {/* Return to Home button - hidden on /dashboard routes */}
+        {!pathname.startsWith('/dashboard') && (
+          <div className="mb-4">
+            <Link
+              href="/dashboard"
+              className="inline-flex items-center px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+            >
+              Return to Home
+            </Link>
+          </div>
+        )}
         {/* Header */}
         <GroupsHeader />
 

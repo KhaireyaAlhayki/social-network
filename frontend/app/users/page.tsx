@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../../lib/axios";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 
 interface User {
   id: string;
@@ -18,6 +19,7 @@ const getAvatarUrl = (avatarPath?: string | null) => {
 };
 
 export default function UsersPage() {
+  const pathname = usePathname();
   const [users, setUsers] = useState<User[]>([]);
   const [me, setMe] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,6 +47,17 @@ export default function UsersPage() {
 
   return (
     <div className="max-w-2xl mx-auto mt-10 px-4">
+      {/* Return to Home button (hidden on /dashboard routes) */}
+      {!pathname.startsWith("/dashboard") && (
+        <div className="mb-4">
+          <Link
+            href="/dashboard"
+            className="inline-flex items-center px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            Return to Home
+          </Link>
+        </div>
+      )}
       <h1 className="text-2xl font-bold mb-6">People</h1>
       <div className="space-y-4">
         {filteredUsers.length === 0 && <div className="text-gray-500">No other users found.</div>}

@@ -341,9 +341,9 @@ export default function GroupDetailPage({
         member_count: Math.max(0, (prev.member_count || 1) - 1)
       } : null)
       
-      // Redirect to dashboard groups tab after leaving
+      // Redirect to dashboard groups path after leaving
       setTimeout(() => {
-        router.push('/dashboard?tab=groups')
+        router.push('/dashboard/groups')
       }, 1500)
     } catch (error: any) {
       console.error('Error leaving group:', error)
