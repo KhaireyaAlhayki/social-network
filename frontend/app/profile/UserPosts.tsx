@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { Calendar, MessageCircle, Image as ImageIcon } from "lucide-react";
 import api from "../../lib/axios";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 
 interface Post {
   id: string;
@@ -42,16 +43,7 @@ const getImageUrl = (imagePath?: string | null) => {
 };
 
 // Helper function to get avatar URL
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/uploads/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  if (avatarPath.startsWith("/static/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  return avatarPath;
-};
+
 
 // Helper function to format date
 const formatDate = (dateString: string) => {

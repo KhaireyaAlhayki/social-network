@@ -3,6 +3,7 @@ import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "../dashboard/types";
 import { Paperclip, X } from "lucide-react";
 import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
+import { validateMessageLength, countCharacters } from "../../lib/utils/textUtils";
 
 type Message = {
   id: string;
@@ -23,6 +24,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const [typingUsers, setTypingUsers] = useState<{ [userId: string]: string }>({});
+  const [characterLimitError, setCharacterLimitError] = useState<string | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const hasInitialScrolledRef = useRef(false);
   const [showEmojis, setShowEmojis] = useState(false);
@@ -30,7 +32,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
-  
+
   // Mark this private chat as active to suppress global toasts
   useEffect(() => {
     if (recipient?.id) {
@@ -40,7 +42,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
       clearActiveChat();
     };
   }, [recipient?.id]);
-  
+
   useEffect(() => {
     if (lastMessage?.type === 'private_message' && 
         (lastMessage.sender_id === recipient.id || lastMessage.sender_id === currentUser.id)) {
@@ -127,6 +129,13 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
 
   const handleSend = () => {
     if (!input.trim() || !isConnected) return;
+    
+    // Validate character limit
+    const validation = validateMessageLength(input.trim());
+    if (!validation.isValid) {
+      setCharacterLimitError(validation.message || "Message too long");
+      return;
+    }
 
     const messageId = `temp_${Date.now()}_${Math.random()}`;
     const newMessage = {
@@ -173,7 +182,16 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   }, [messages, recipient.id, onMessageActivity]);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInput(e.target.value);
+    const newValue = e.target.value;
+    setInput(newValue);
+    
+    // Real-time character limit validation
+    if (newValue.length > 600) {
+      const validation = validateMessageLength(newValue);
+      setCharacterLimitError(validation.message || "Message too long");
+    } else {
+      setCharacterLimitError(null);
+    }
 
     // Send typing event
     send({
@@ -273,7 +291,6 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Chat header */}
@@ -321,7 +338,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               onClick={() => handleMessageClick(msg)}
             >
               <div 
-                className={`max-w-xs p-3 rounded-lg ${
+                className={`max-w-xs p-3 rounded-lg break-words ${
                   msg.sender_id === currentUser.id 
                     ? 'bg-blue-500 text-white' 
                     : 'bg-gray-200'
@@ -335,7 +352,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
                     onClick={() => window.open(`http://localhost:8080${msg.content}`, '_blank')}
                   />
                 ) : (
-                  <p>{msg.content}</p>
+                  <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                 )}
                 <p className={`text-xs mt-1 ${
                   msg.sender_id === currentUser.id 
@@ -361,6 +378,13 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
           <div className="text-sm text-yellow-600 mb-2 flex items-center">
             <span className="flex w-2 h-2 mr-2 rounded-full bg-yellow-500 animate-pulse"></span>
             Connecting...
+          </div>
+        )}
+        
+        {/* Character limit error */}
+        {characterLimitError && (
+          <div className="mb-2 text-xs text-red-600">
+            {characterLimitError}
           </div>
         )}
         

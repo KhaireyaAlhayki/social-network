@@ -5,6 +5,7 @@ import { useParams } from "next/navigation";
 import axios from "../../../lib/axios";
 import FollowSection from "../FollowSection";
 import UserPosts from "../UserPosts";
+import { getAvatarUrl } from "../../../lib/utils/avatar";
 
 interface UserProfile {
   id: string;
@@ -19,16 +20,7 @@ interface UserProfile {
   created_at: string;
 }
 
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/uploads/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  if (avatarPath.startsWith("/static/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  return avatarPath;
-};
+
 
 export default function UserProfilePage() {
   const params = useParams();

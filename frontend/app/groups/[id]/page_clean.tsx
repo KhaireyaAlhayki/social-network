@@ -1,19 +1,12 @@
 'use client'
-
 import { useState, useEffect, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import axios from 'axios'
+import { getAvatarUrl } from '../../../lib/utils/avatar'
 import toast from 'react-hot-toast'
 import Link from 'next/link'
 import { ArrowLeft, Users, MessageCircle, Settings, UserPlus, UserMinus, Clock, Lock, Plus, Calendar, User } from 'lucide-react'
 import UserProfilePage from '../../dashboard/UserProfilePage'
-
-// Reuse functions from PeoplePage.tsx for consistency
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`;
-  return avatarPath;
-};
 
 // Reuse User interface from PeoplePage.tsx for consistency
 interface User {

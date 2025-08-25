@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import api from "../../lib/axios";
 import { useWebSocket } from "../../lib/useWebSocket";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 
 interface UserProfileLite {
   id: string;
@@ -16,18 +17,6 @@ interface FollowSectionProps {
   isOwnProfile: boolean;
   isPublic: boolean;
 }
-
-// Avatar URL helper (copied from profile/page.tsx)
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/uploads/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  if (avatarPath.startsWith("/static/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  return avatarPath;
-};
 
 // Follow button component with exact same logic as people list
 function FollowUserButton({ userId }: { userId: string }) {

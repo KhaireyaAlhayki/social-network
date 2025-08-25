@@ -3,6 +3,7 @@ import React, { useEffect, useState } from "react";
 import api from "../../lib/axios";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 
 interface User {
   id: string;
@@ -12,11 +13,7 @@ interface User {
   avatar_path?: string | null;
 }
 
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`;
-  return avatarPath;
-};
+
 
 export default function UsersPage() {
   const pathname = usePathname();

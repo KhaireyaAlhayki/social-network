@@ -1,6 +1,7 @@
 'use client'
 
 import { User } from 'lucide-react'
+import { getAvatarUrl } from '../lib/utils/avatar'
 
 interface UserListItemProps {
   user: {
@@ -15,12 +16,6 @@ interface UserListItemProps {
   showRemoveButton?: boolean
   onRemove?: () => void
   avatarSize?: 'sm' | 'md' | 'lg'
-}
-
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined
-  if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`
-  return avatarPath
 }
 
 export default function UserListItem({ 

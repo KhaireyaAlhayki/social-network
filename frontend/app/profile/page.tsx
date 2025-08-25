@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
 import axios from "../../lib/axios";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 
 interface UserProfile {
   id: string;
@@ -17,17 +18,6 @@ interface UserProfile {
   is_public: boolean;
   created_at: string;
 }
-
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/uploads/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  if (avatarPath.startsWith("/static/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  return avatarPath;
-};
 
 import EditProfile from "./EditProfile";
 import FollowSection from "./FollowSection";

@@ -1,11 +1,8 @@
 // Utility functions for Groups feature
+import { getAvatarUrl } from './avatar';
 
-// Build full URL for avatar_path values that come from the backend static directory
-export const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`;
-  return avatarPath;
-};
+// Export the centralized getAvatarUrl for backward compatibility
+export { getAvatarUrl };
 
 // Check if an event is in the past (with a 1-hour buffer)
 export const isEventPast = (dateString: string) => {

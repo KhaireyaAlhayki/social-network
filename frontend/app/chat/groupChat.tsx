@@ -3,6 +3,8 @@ import { useWebSocket } from "@/lib/useWebSocket";
 import { User } from "../dashboard/types";
 import { Users, Paperclip, X } from "lucide-react";
 import { setActiveChat, clearActiveChat } from "../lib/chatActivity";
+import { getAvatarUrl } from "@/lib/utils/avatar";
+import { validateMessageLength, countCharacters } from "../../lib/utils/textUtils";
 
 type GroupMessage = {
   id: string;
@@ -27,6 +29,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   const [messages, setMessages] = useState<GroupMessage[]>([]);
   const [input, setInput] = useState("");
   const [typingUsers, setTypingUsers] = useState<{ [userId: string]: string }>({});
+  const [characterLimitError, setCharacterLimitError] = useState<string | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const hasInitialScrolledRef = useRef(false);
   const [showEmojis, setShowEmojis] = useState(false);
@@ -137,6 +140,13 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
 
   const handleSend = () => {
     if (!input.trim() || !isConnected) return;
+    
+    // Validate character limit
+    const validation = validateMessageLength(input.trim());
+    if (!validation.isValid) {
+      setCharacterLimitError(validation.message || "Message too long");
+      return;
+    }
 
     const messageData = {
       type: 'group_message',
@@ -157,7 +167,16 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   };
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInput(e.target.value);
+    const newValue = e.target.value;
+    setInput(newValue);
+    
+    // Real-time character limit validation
+    if (newValue.length > 600) {
+      const validation = validateMessageLength(newValue);
+      setCharacterLimitError(validation.message || "Message too long");
+    } else {
+      setCharacterLimitError(null);
+    }
     
     // Send typing indicator
     if (isConnected) {
@@ -168,11 +187,6 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
         sender_name: currentUser.name
       });
     }
-  };
-
-  const getAvatarUrl = (avatarPath?: string) => {
-    if (!avatarPath) return undefined;
-    return avatarPath.startsWith('http') ? avatarPath : `http://localhost:8080${avatarPath}`;
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -301,12 +315,12 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
                     )}
                   </div>
                 )}
-                <div>
+                <div className="min-w-0 flex-1">
                   {msg.sender_id !== currentUser.id && (
                     <p className="text-xs text-gray-500 mb-1">{msg.sender_name}</p>
                   )}
                   <div 
-                    className={`p-3 rounded-lg ${
+                    className={`p-3 rounded-lg break-words max-w-full ${
                       msg.sender_id === currentUser.id 
                         ? 'bg-blue-500 text-white' 
                         : 'bg-gray-200'
@@ -320,7 +334,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
                         onClick={() => window.open(`http://localhost:8080${msg.content}`, '_blank')}
                       />
                     ) : (
-                      <p>{msg.content}</p>
+                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                     )}
                     <p className={`text-xs mt-1 ${
                       msg.sender_id === currentUser.id 
@@ -351,6 +365,13 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
           <div className="text-sm text-yellow-600 mb-2 flex items-center">
             <span className="flex w-2 h-2 mr-2 rounded-full bg-yellow-500 animate-pulse"></span>
             Connecting...
+          </div>
+        )}
+        
+        {/* Character limit error */}
+        {characterLimitError && (
+          <div className="mb-2 text-xs text-red-600">
+            {characterLimitError}
           </div>
         )}
         

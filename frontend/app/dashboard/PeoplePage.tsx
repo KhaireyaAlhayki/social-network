@@ -2,6 +2,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import api from "../../lib/axios";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 import UserProfilePage from "./UserProfilePage";
 
 interface User {
@@ -11,12 +12,6 @@ interface User {
   nickname?: string | null;
   avatar_path?: string | null;
 }
-
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/")) return `http://localhost:8080${avatarPath}`;
-  return avatarPath;
-};
 
 export default function PeoplePage() {
   const [users, setUsers] = useState<User[]>([]);

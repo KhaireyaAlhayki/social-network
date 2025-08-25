@@ -2,6 +2,7 @@
 import React, { useEffect, useState } from "react";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
 import axios from "../../lib/axios";
+import { getAvatarUrl } from "../../lib/utils/avatar";
 import FollowSection from "../profile/FollowSection";
 import UserPosts from "../profile/UserPosts";
 
@@ -22,17 +23,6 @@ interface UserProfilePageProps {
   userId: string;
   onBack: () => void;
 }
-
-const getAvatarUrl = (avatarPath?: string | null) => {
-  if (!avatarPath) return undefined;
-  if (avatarPath.startsWith("/static/uploads/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  if (avatarPath.startsWith("/static/")) {
-    return `http://localhost:8080${avatarPath}`;
-  }
-  return avatarPath;
-};
 
 export default function UserProfilePage({ userId, onBack }: UserProfilePageProps) {
   const [profile, setProfile] = useState<UserProfile | null>(null);
