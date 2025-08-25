@@ -13,15 +13,24 @@ export interface User {
 }
 
 export function useAuth() {
-  const [user, setUser] = useState<User | null>(null);
-  const [loading, setLoading] = useState(true);
+  // Hydrate from sessionStorage to prevent loading flashes on dashboard tab switches
+  const cached = (typeof window !== 'undefined') ? sessionStorage.getItem('auth_user_v1') : null;
+  const initialUser = cached ? ((): User | null => { try { return JSON.parse(cached) as User; } catch { return null; } })() : null;
+  const [user, setUser] = useState<User | null>(initialUser);
+  const [loading, setLoading] = useState<boolean>(!initialUser);
   const router = useRouter();
 
   const checkAuth = useCallback(async () => {
     try {
       const response = await api.get('/api/auth/me');
       setUser(response.data);
+      if (typeof window !== 'undefined') {
+        sessionStorage.setItem('auth_user_v1', JSON.stringify(response.data));
+      }
     } catch (error) {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('auth_user_v1');
+      }
       router.push('/login');
     } finally {
       setLoading(false);
@@ -32,6 +41,9 @@ export function useAuth() {
     try {
       await api.post('/api/auth/logout');
       setUser(null);
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('auth_user_v1');
+      }
       router.push('/login');
       toast.success('Logged out successfully');
     } catch (error) {

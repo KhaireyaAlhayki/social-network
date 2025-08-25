@@ -191,7 +191,7 @@ export default function UserPosts({ userId, isOwnProfile, isPublic = true, isFol
 
           {/* Post Content */}
           <div className="mb-4">
-            <p className="text-gray-800 whitespace-pre-wrap">{post.content}</p>
+            <p className="text-gray-800 whitespace-pre-wrap break-words overflow-hidden">{post.content}</p>
           </div>
 
           {/* Post Image */}

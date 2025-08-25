@@ -158,7 +158,7 @@ export default function UserProfilePage({ userId, onBack }: UserProfilePageProps
           {profile.about_me && (
             <div className="pt-2">
               <span className="block font-medium text-gray-800 mb-1">About Me:</span>
-              <p className="text-gray-700 whitespace-pre-line bg-gray-50 rounded p-3 border border-gray-100">
+              <p className="text-gray-700 whitespace-pre-line break-words overflow-hidden bg-gray-50 rounded p-3 border border-gray-100">
                 {profile.about_me}
               </p>
             </div>

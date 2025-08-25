@@ -70,7 +70,7 @@ export default function LoginPage() {
         
         <div className="relative z-10 text-center animate-fade-in">
           <div className="loading-creative w-16 h-16 mx-auto"></div>
-          <p className="mt-4 text-lg text-muted">Checking authentication...</p>
+          {/* <p className="mt-4 text-lg text-muted">Checking authentication...</p> */}
         </div>
       </div>
     );

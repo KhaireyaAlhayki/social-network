@@ -23,3 +23,8 @@ export async function uploadAvatar(file: File): Promise<string> {
 export async function registerUser(payload: RegisterPayload): Promise<void> {
   await api.post('/api/auth/register', payload);
 }
+
+export async function getMe<T = any>(): Promise<T> {
+  const res = await api.get('/api/auth/me');
+  return res.data as T;
+}

@@ -1,6 +1,7 @@
 // A people page component that can be embedded in dashboard
 "use client";
 import React, { useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import api from "../../lib/axios";
 import { getAvatarUrl } from "../../lib/utils/avatar";
 import UserProfilePage from "./UserProfilePage";
@@ -20,6 +21,15 @@ export default function PeoplePage() {
   const [error, setError] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const router = useRouter();
+  const searchParams = useSearchParams();
+
+  // Restore selection from URL on mount
+  useEffect(() => {
+    const fromUrl = searchParams?.get("userId");
+    if (fromUrl) setSelectedUserId(fromUrl);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     setLoading(true);
@@ -43,7 +53,13 @@ export default function PeoplePage() {
     return (
       <UserProfilePage 
         userId={selectedUserId} 
-        onBack={() => setSelectedUserId(null)} 
+        onBack={() => {
+          setSelectedUserId(null);
+          // Clear query param to persist list view on refresh
+          if (typeof window !== 'undefined') {
+            router.push('/dashboard/people');
+          }
+        }} 
       />
     );
   }
@@ -87,7 +103,11 @@ export default function PeoplePage() {
             </div>
             <div className="flex-1">
               <button 
-                onClick={() => setSelectedUserId(user.id)}
+                onClick={() => {
+                  setSelectedUserId(user.id);
+                  // Push selection to URL so refresh stays on the profile
+                  router.push(`/dashboard/people?userId=${encodeURIComponent(user.id)}`);
+                }}
                 className="font-semibold text-blue-600 hover:underline cursor-pointer"
               >
                 {user.first_name} {user.last_name}
