@@ -2,26 +2,35 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
-import { Mail, User, Calendar } from 'lucide-react';
-import type { RegisterForm as RegisterFormValues } from './types';
-import PasswordFields from './components/PasswordFields';
-import AvatarUploader from './components/AvatarUploader';
-import { uploadAvatar, registerUser } from '../../lib/api/auth';
+import { Mail, User, Calendar, Loader2 } from 'lucide-react';
+import { useAuth } from '@/contexts/AuthContext';
+import { uploadAvatar } from '@/lib/api/auth';
+import { cn } from '@/lib/utils';
+
+interface RegisterFormValues {
+  email: string;
+  password: string;
+  confirmPassword: string;
+  first_name: string;
+  last_name: string;
+  date_of_birth: string;
+  nickname?: string;
+  about_me?: string;
+  avatar?: FileList;
+}
 
 export default function RegisterForm() {
-  const [loading, setLoading] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const router = useRouter();
+  const { login } = useAuth();
 
   const {
     register,
     handleSubmit,
     watch,
     formState: { errors },
-  } = useForm<RegisterFormValues>({
-    mode: 'onChange',
-    reValidateMode: 'onChange',
-  });
+  } = useForm<RegisterFormValues>();
 
   const password = watch('password');
   const firstName = watch('first_name') || '';
@@ -35,153 +44,128 @@ export default function RegisterForm() {
   const dobMaxStr = dobMaxDate.toISOString().split('T')[0];
 
   const onSubmit = async (data: RegisterFormValues) => {
-    setLoading(true);
-    let avatarPath = undefined as string | undefined;
+    if (isSubmitting) return;
+    
+    setIsSubmitting(true);
+    
     try {
       // Handle avatar upload if file is selected
-      let fileToUpload = avatarFile;
-      if (!fileToUpload && data.avatar && data.avatar.length > 0) {
-        fileToUpload = data.avatar[0];
-      }
-      if (fileToUpload) {
-        avatarPath = await uploadAvatar(fileToUpload);
+      let avatarPath: string | undefined;
+      if (avatarFile) {
+        avatarPath = await uploadAvatar(avatarFile);
       }
 
-      // Prepare registration payload
-      const payload: any = {
+      // Register the user
+      const response = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: data.email,
+          password: data.password,
+          first_name: data.first_name,
+          last_name: data.last_name,
+          date_of_birth: data.date_of_birth,
+          nickname: data.nickname,
+          about_me: data.about_me,
+          avatar_path: avatarPath,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || 'Registration failed');
+      }
+
+      // Login the user after successful registration
+      await login({
         email: data.email,
         password: data.password,
-        first_name: data.first_name,
-        last_name: data.last_name,
-        date_of_birth: data.date_of_birth,
-        nickname: data.nickname,
-        about_me: data.about_me,
-      };
-      if (avatarPath) payload.avatar_path = avatarPath;
+      });
 
-      await registerUser(payload);
-      toast.success('Account created successfully! Welcome to Social!');
-      router.push('/login');
+      // Redirect to dashboard on successful registration and login
+      toast.success('Registration successful! Welcome to Social.');
+      router.push('/dashboard');
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Registration failed. Please try again.');
+      console.error('Registration error:', error);
+      toast.error(
+        error.message || 'Registration failed. Please try again.'
+      );
     } finally {
-      setLoading(false);
+      setIsSubmitting(false);
     }
   };
 
   return (
-    <form className="space-y-6" onSubmit={handleSubmit(onSubmit)}>
-      <div className="space-y-6">
-        {/* Name Fields */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="form-group">
-            <label htmlFor="first_name" className="form-label">
-              First name
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
-                <User className="h-5 w-5 text-neutral-400" />
-              </div>
-              <input
-                id="first_name"
-                type="text"
-                className={`input pl-12 ${errors.first_name ? 'input-error' : ''}`}
-                placeholder="First name"
-                maxLength={10}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === '-') e.preventDefault();
-                }}
-                onInput={(e) => {
-                  const t = e.currentTarget as HTMLInputElement;
-                  const clean = t.value.replace(/[\s-]+/g, '');
-                  if (t.value !== clean) t.value = clean;
-                }}
-                aria-invalid={!!errors.first_name}
-                aria-describedby={errors.first_name ? 'first_name-error' : undefined}
-                {...register('first_name', {
-                  required: 'First name is required',
-                  maxLength: {
-                    value: 10,
-                    message: 'First name must be at most 10 characters',
-                  },
-                  pattern: {
-                    value: /^[A-Za-z]+$/,
-                    message: 'First name can only contain letters',
-                  },
-                  setValueAs: (v) => (typeof v === 'string' ? v.replace(/[\s-]+/g, '') : v),
-                })}
-              />
-              <div className="mt-1 flex justify-end text-xs text-neutral-500">
-                <span>{firstName.length}/10</span>
-              </div>
-            </div>
+    <>
+      <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
+      <div className="grid grid-cols-1 gap-y-6 gap-x-4 sm:grid-cols-6">
+        {/* First Name */}
+        <div className="sm:col-span-3">
+          <label htmlFor="first_name" className="form-label">
+            First name
+          </label>
+          <div className="mt-1">
+            <input
+              type="text"
+              id="first_name"
+              autoComplete="given-name"
+              className={cn(
+                'input',
+                errors.first_name ? 'input-error' : 'input-primary'
+              )}
+              {...register('first_name', { required: 'First name is required' })}
+            />
             {errors.first_name && (
-              <p id="first_name-error" className="form-error">{errors.first_name.message}</p>
+              <p className="mt-1 text-sm text-red-600">
+                {errors.first_name.message}
+              </p>
             )}
           </div>
+        </div>
 
-          <div className="form-group">
-            <label htmlFor="last_name" className="form-label">
-              Last name
-            </label>
-            <div className="relative">
-              <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
-                <User className="h-5 w-5 text-neutral-400" />
-              </div>
-              <input
-                id="last_name"
-                type="text"
-                className={`input pl-12 ${errors.last_name ? 'input-error' : ''}`}
-                placeholder="Last name"
-                maxLength={10}
-                onKeyDown={(e) => {
-                  if (e.key === ' ' || e.key === '-') e.preventDefault();
-                }}
-                onInput={(e) => {
-                  const t = e.currentTarget as HTMLInputElement;
-                  const clean = t.value.replace(/[\s-]+/g, '');
-                  if (t.value !== clean) t.value = clean;
-                }}
-                aria-invalid={!!errors.last_name}
-                aria-describedby={errors.last_name ? 'last_name-error' : undefined}
-                {...register('last_name', {
-                  required: 'Last name is required',
-                  maxLength: {
-                    value: 10,
-                    message: 'Last name must be at most 10 characters',
-                  },
-                  pattern: {
-                    value: /^[A-Za-z]+$/,
-                    message: 'Last name can only contain letters',
-                  },
-                  setValueAs: (v) => (typeof v === 'string' ? v.replace(/[\s-]+/g, '') : v),
-                })}
-              />
-              <div className="mt-1 flex justify-end text-xs text-neutral-500">
-                <span>{lastName.length}/10</span>
-              </div>
-            </div>
+        {/* Last Name */}
+        <div className="sm:col-span-3">
+          <label htmlFor="last_name" className="form-label">
+            Last name
+          </label>
+          <div className="mt-1">
+            <input
+              type="text"
+              id="last_name"
+              autoComplete="family-name"
+              className={cn(
+                'input',
+                errors.last_name ? 'input-error' : 'input-primary'
+              )}
+              {...register('last_name', { required: 'Last name is required' })}
+            />
             {errors.last_name && (
-              <p id="last_name-error" className="form-error">{errors.last_name.message}</p>
+              <p className="mt-1 text-sm text-red-600">
+                {errors.last_name.message}
+              </p>
             )}
           </div>
         </div>
 
         {/* Email */}
-        <div className="form-group">
+        <div className="sm:col-span-6">
           <label htmlFor="email" className="form-label">
             Email address
           </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
-              <Mail className="h-5 w-5 text-neutral-400" />
+          <div className="mt-1 relative">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <Mail className="h-5 w-5 text-gray-400" />
             </div>
             <input
               id="email"
               type="email"
               autoComplete="email"
-              className={`input pl-12 ${errors.email ? 'input-error' : ''}`}
-              placeholder="Enter your email"
+              className={cn(
+                'input pl-10',
+                errors.email ? 'input-error' : 'input-primary'
+              )}
               {...register('email', {
                 required: 'Email is required',
                 pattern: {
@@ -192,137 +176,149 @@ export default function RegisterForm() {
             />
           </div>
           {errors.email && (
-            <p className="form-error">{errors.email.message}</p>
+            <p className="mt-1 text-sm text-red-600">{errors.email.message}</p>
           )}
+        </div>
+
+        {/* Password */}
+        <div className="sm:col-span-6">
+          <label htmlFor="password" className="form-label">
+            Password
+          </label>
+          <div className="mt-1">
+            <input
+              id="password"
+              type="password"
+              autoComplete="new-password"
+              className={cn(
+                'input',
+                errors.password ? 'input-error' : 'input-primary'
+              )}
+              {...register('password', {
+                required: 'Password is required',
+                minLength: {
+                  value: 8,
+                  message: 'Password must be at least 8 characters',
+                },
+              })}
+            />
+            {errors.password && (
+              <p className="mt-1 text-sm text-red-600">{errors.password.message}</p>
+            )}
+          </div>
+        </div>
+
+        {/* Confirm Password */}
+        <div className="sm:col-span-6">
+          <label htmlFor="confirmPassword" className="form-label">
+            Confirm Password
+          </label>
+          <div className="mt-1">
+            <input
+              id="confirmPassword"
+              type="password"
+              autoComplete="new-password"
+              className={cn(
+                'input',
+                errors.confirmPassword ? 'input-error' : 'input-primary'
+              )}
+              {...register('confirmPassword', {
+                validate: (value) =>
+                  value === password || 'Passwords do not match',
+              })}
+            />
+            {errors.confirmPassword && (
+              <p className="mt-1 text-sm text-red-600">
+                {errors.confirmPassword.message}
+              </p>
+            )}
+          </div>
         </div>
 
         {/* Date of Birth */}
-        <div className="form-group">
+        <div className="sm:col-span-6">
           <label htmlFor="date_of_birth" className="form-label">
-            Date of birth
+            Date of Birth
           </label>
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
-              <Calendar className="h-5 w-5 text-neutral-400" />
+          <div className="mt-1 relative">
+            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
+              <Calendar className="h-5 w-5 text-gray-400" />
             </div>
             <input
-              id="date_of_birth"
               type="date"
-              className={`input pl-12 ${errors.date_of_birth ? 'input-error' : ''}`}
+              id="date_of_birth"
               max={dobMaxStr}
+              className={cn(
+                'input pl-10',
+                errors.date_of_birth ? 'input-error' : 'input-primary'
+              )}
               {...register('date_of_birth', {
                 required: 'Date of birth is required',
-                validate: {
-                  notInFuture: value => {
-                    const selectedDate = new Date(value);
-                    const today = new Date();
-                    today.setHours(0, 0, 0, 0);
-                    return selectedDate <= today || 'Date of birth cannot be in the future';
-                  },
-                  atLeast13: value => {
-                    if (!value) return true;
-                    const dob = new Date(value);
-                    const cutoff = new Date();
-                    cutoff.setHours(0,0,0,0);
-                    cutoff.setFullYear(cutoff.getFullYear() - 13);
-                    return dob <= cutoff || 'You must be at least 13 years old to register';
-                  }
-                }
               })}
             />
-          </div>
-          {errors.date_of_birth && (
-            <p className="form-error">{errors.date_of_birth.message}</p>
-          )}
-          {!errors.date_of_birth && (
-            <p className="mt-1 text-xs text-neutral-500">Minimum age: 13 years.</p>
-          )}
-        </div>
-
-        {/* Optional Fields */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="form-group">
-            <label htmlFor="nickname" className="form-label">
-              Nickname <span className="text-neutral-400">(optional)</span>
-            </label>
-            <div className="relative">
-              <input
-                id="nickname"
-                type="text"
-                className={`input pr-12 ${errors.nickname ? 'input-error' : ''}`}
-                placeholder="Enter a nickname"
-                maxLength={20}
-                onInput={(e) => {
-                  const t = e.currentTarget as HTMLInputElement;
-                  const clean = t.value.replace(/[^A-Za-z0-9]/g, '');
-                  if (t.value !== clean) t.value = clean;
-                }}
-                aria-invalid={errors.nickname ? 'true' : 'false'}
-                aria-describedby={errors.nickname ? 'nickname-error' : undefined}
-                {...register('nickname', {
-                  validate: {
-                    length: (v) => !v || (v.length >= 5 && v.length <= 20) || 'Nickname must be 5-20 characters',
-                    alnum: (v) => !v || /^[A-Za-z0-9]+$/.test(v) || 'Nickname can contain only letters and numbers',
-                  },
-                })}
-              />
-              <span className="pointer-events-none select-none absolute bottom-2 right-3 text-xs leading-none text-neutral-400">
-                {nickname.length}/20
-              </span>
-            </div>
-            {errors.nickname && (
-              <p id="nickname-error" className="form-error">{errors.nickname.message as string}</p>
-            )}
-          </div>
-
-          <div className="form-group">
-            <label htmlFor="about_me" className="form-label">
-              About me <span className="text-neutral-400">(optional)</span>
-            </label>
-            <div className="relative">
-              <textarea
-                id="about_me"
-                rows={3}
-                className={`input resize-y pr-16 min-h-32 ${errors.about_me ? 'input-error' : ''}`}
-                placeholder="Tell us about yourself"
-                maxLength={1000}
-                aria-invalid={errors.about_me ? 'true' : 'false'}
-                aria-describedby={errors.about_me ? 'about_me-error' : undefined}
-                {...register('about_me', {
-                  validate: (v) => !v || v.length <= 1000 || 'About me must be 1000 characters or less',
-                })}
-              />
-              <span className="pointer-events-none select-none absolute bottom-2 right-3 text-xs leading-none text-neutral-400">
-                {aboutMe.length}/1000
-              </span>
-            </div>
-            {errors.about_me && (
-              <p id="about_me-error" className="form-error">{errors.about_me.message as string}</p>
+            {errors.date_of_birth && (
+              <p className="mt-1 text-sm text-red-600">
+                {errors.date_of_birth.message}
+              </p>
             )}
           </div>
         </div>
-
-        {/* Password Fields */}
-        <PasswordFields register={register} errors={errors} passwordValue={password || ''} />
 
         {/* Avatar Upload */}
-        <AvatarUploader register={register} onChangeFile={setAvatarFile} />
+        <div className="sm:col-span-6">
+          <label className="form-label">Profile Picture (Optional)</label>
+          <div className="mt-1 flex items-center">
+            <input
+              type="file"
+              id="avatar"
+              accept="image/*"
+              className="sr-only"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  setAvatarFile(e.target.files[0]);
+                }
+              }}
+            />
+            <label
+              htmlFor="avatar"
+              className="cursor-pointer flex items-center space-x-2 text-sm text-primary-600 hover:text-primary-800"
+            >
+              <User className="w-5 h-5" />
+              <span>{avatarFile ? avatarFile.name : 'Upload photo'}</span>
+            </label>
+          </div>
+        </div>
       </div>
 
-      <button
-        type="submit"
-        disabled={loading}
-        className="btn btn-primary w-full"
-      >
-        {loading ? (
-          <div className="flex items-center gap-2">
-            <div className="loading-spinner w-5 h-5"></div>
-            Creating your account...
-          </div>
-        ) : (
-          'Create Social Account'
-        )}
-      </button>
+      <div className="pt-4">
+        <button
+          type="submit"
+          disabled={isSubmitting}
+          className="w-full flex justify-center items-center py-2.5 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-gradient-to-r from-primary-600 to-primary-500 hover:from-primary-700 hover:to-primary-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-primary-500 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+        >
+          {isSubmitting ? (
+            <>
+              <Loader2 className="animate-spin -ml-1 mr-2 h-4 w-4" />
+              Creating account...
+            </>
+          ) : (
+            'Create Account'
+          )}
+        </button>
+      </div>
     </form>
+
+    <div className="mt-6">
+      <p className="text-center text-sm text-gray-600">
+        Already have an account?{' '}
+        <a
+          href="/login"
+          className="font-medium text-primary-600 hover:text-primary-500"
+        >
+          Sign in
+        </a>
+        </p>
+      </div>
+    </>
   );
 }

@@ -13,30 +13,63 @@ import DashboardMainContent from './components/DashboardMainContent';
 import { useNotifications } from './hooks/useNotifications';
 import { useChatState } from './hooks/useChatState';
 import { usePosts } from './hooks/usePosts';
-import { useAuth } from './hooks/useAuth';
+import { useAuth } from '@/contexts/AuthContext';
 import { getAvatarUrl } from '../../lib/utils/avatar';
+import ProtectedRoute from '@/components/ProtectedRoute';
 import { useDashboardNav } from './hooks/useDashboardNav';
 import { useGroupUrlHandler } from './hooks/useGroupUrlHandler';
 
-//import EmojiPicker from 'emoji-picker-react';
-// fetchEligibleUsers and ChatUser usages moved into useChatState
-
-import type { User } from './hooks/useAuth';
+type User = {
+  id: string;
+  email: string;
+  first_name: string;
+  last_name: string;
+  avatar_path?: string;
+  is_public: boolean;
+  nickname?: string;
+  about_me?: string;
+};
 
 interface Follower {
   id: string;
   follower: User;
 }
 
-function DashboardContent() {
+function DashboardPage() {
   // All hooks at the top
-  const { send, lastMessage, userStatus, isConnected } = useWebSocket(); // Get WebSocket message
+  const { send, lastMessage, userStatus, isConnected } = useWebSocket();
+  const [connectionStatus, setConnectionStatus] = useState<'connecting' | 'connected' | 'disconnected'>('disconnected');
+
+  // Update connection status based on WebSocket state
+  useEffect(() => {
+    setConnectionStatus(isConnected ? 'connected' : 'connecting');
+  }, [isConnected]);
   
   const [selectedUserProfileId, setSelectedUserProfileId] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
-  const { user, setUser, loading, setLoading, checkAuth, handleLogout } = useAuth();
-  const router = useRouter();
+  const { user, loading, logout } = useAuth();
+  const currentUser = user as User | null;
   const { selectedPage, setSelectedPage, goHome, goPeople, goGroups, goProfile } = useDashboardNav();
+  const router = useRouter();
+
+  const handleLogout = async () => {
+    try {
+      // Show loading state
+      const toastId = toast.loading('Logging out...');
+      
+      // Clear WebSocket connection and other cleanup
+      await logout();
+      
+      // Show success message
+      toast.success('Successfully logged out', { id: toastId });
+      
+      // Redirect to login
+      router.push('/login');
+    } catch (error) {
+      console.error('Logout error:', error);
+      toast.error('Failed to log out. Please try again.');
+    }
+  };
 
   // Chat state (extracted to hook)
   const {
@@ -168,7 +201,6 @@ function DashboardContent() {
     window.addEventListener('newNotification', eventListener as EventListener);
 
     // Initial data fetch
-    checkAuth();
     fetchPosts();
     fetchNotifications();
 
@@ -241,7 +273,7 @@ function DashboardContent() {
   useEffect(() => {
     const interval = setInterval(() => {
       if (user) {
-        checkAuth(); // This will update user data if needed
+        // User data is automatically refreshed by the AuthProvider
       }
     }, 60000); // 60 seconds
     return () => clearInterval(interval);
@@ -250,13 +282,7 @@ function DashboardContent() {
   // followers fetching handled in usePosts
 
   // fetchPosts provided by usePosts
-
-  // checkAuth provided by useAuth
-
   // fetchNotifications/mark* provided by useNotifications()
-
-  // handleLogout provided by useAuth
-
   // handleSubmit provided by usePosts
 
   // getAvatarUrl imported from shared util
@@ -265,18 +291,14 @@ function DashboardContent() {
 
   // Ordered users and sorted groups provided by useChatState
 
-  if (loading) {
+  if (loading || !currentUser) {
     return <LoadingSpinner />;
-  }  
-    
-if (!user) {
-  return null;
-}
+  }
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-neutral-50 via-white to-primary-50/30">
       <DashboardHeader
-        user={user}
+        user={currentUser}
         getAvatarUrl={getAvatarUrl}
         totalUnreadCount={totalUnreadCount}
         isChatOpen={chatState.isOpen}
@@ -301,7 +323,7 @@ if (!user) {
       />
 
       {/* Main Content */}
-      <main className="container-custom py-6">
+        <main className="container-custom py-6">
         <DashboardMainContent
           selectedPage={selectedPage}
           selectedUserProfileId={selectedUserProfileId}
@@ -326,7 +348,7 @@ if (!user) {
             onOpenGroupChat: handleOpenGroupChat,
           }}
           home={{
-            user,
+            user: currentUser,
             posts,
             setPosts,
             feedLoading,
@@ -353,7 +375,7 @@ if (!user) {
         setChatState={setChatState}
         orderedEligibleUsers={orderedEligibleUsers}
         unreadCounts={unreadCounts}
-        user={user}
+        user={currentUser}
         userGroups={userGroups}
         getAvatarUrl={getAvatarUrl}
         handleMessageActivity={handleMessageActivity}
@@ -365,6 +387,10 @@ if (!user) {
   );
 }
 
-export default function DashboardPage() {
-  return <DashboardContent />;
+export default function DashboardPageWrapper() {
+  return (
+    <ProtectedRoute>
+      <DashboardPage />
+    </ProtectedRoute>
+  );
 }

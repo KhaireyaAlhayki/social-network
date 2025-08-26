@@ -1,8 +1,8 @@
 import './globals.css';
 import { Inter, Poppins } from 'next/font/google';
 import { Toaster } from 'react-hot-toast';
-import { WebSocketProvider } from '../lib/useWebSocket';
 import FollowWSListener from './FollowWSListener';
+import { Providers } from '../providers';
 
 const inter = Inter({ 
   subsets: ['latin'],
@@ -90,16 +90,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${inter.variable} ${poppins.variable}`} suppressHydrationWarning>
-      <body className={`${inter.className} antialiased`} suppressHydrationWarning>
-        <WebSocketProvider>
-          <div className="min-h-screen bg-gradient-to-br from-neutral-50 via-white to-primary-50/30">
-            {children}
-          </div>
+    <html lang="en" className={`${inter.variable} ${poppins.variable}`}>
+      <body className="font-sans">
+        <Providers>
           <Toaster 
-            position="top-right"
+            position="top-center"
             toastOptions={{
-              duration: 4000,
               style: {
                 background: 'rgba(255, 255, 255, 0.95)',
                 backdropFilter: 'blur(10px)',
@@ -110,7 +106,8 @@ export default function RootLayout({
             }}
           />
           <FollowWSListener />
-        </WebSocketProvider>
+          {children}
+        </Providers>
       </body>
     </html>
   );

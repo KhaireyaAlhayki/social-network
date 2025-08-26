@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useForm } from 'react-hook-form';
-import api from '../../lib/axios';
+import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
 import { Eye, EyeOff, Mail, Lock, Users, Shield, Zap, Sparkles, Heart, Star } from 'lucide-react';
 
@@ -16,7 +16,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
-  const [checkingAuth, setCheckingAuth] = useState(true);
+  const { login, isAuthenticated, loading: authLoading } = useAuth();
   
   const {
     register,
@@ -25,40 +25,36 @@ export default function LoginPage() {
   } = useForm<LoginForm>();
 
   useEffect(() => {
-    const checkAuth = async () => {
-      try {
-        await api.get('/api/auth/me');
-        router.push('/dashboard');
-      } catch (err: any) {
-        if (err.response && err.response.status === 401) {
-          // Not authenticated, show login form (normal)
-        } else {
-          // Optionally handle other errors
-        }
-      } finally {
-        setCheckingAuth(false);
-      }
-    };
-    checkAuth();
-  }, [router]);
+    if (isAuthenticated) {
+      router.push('/dashboard');
+    }
+  }, [isAuthenticated, router]);
 
   const onSubmit = async (data: LoginForm) => {
     setLoading(true);
     try {
-      await api.post('/api/auth/login', data, {
-        withCredentials: true, // for ws
+      await login({
+        email: data.email,
+        password: data.password
       });
       
+      // Show success message
       toast.success('Welcome back! Redirecting to dashboard...');
-      router.push('/dashboard');
+      
+      // Redirect to dashboard or previous page
+      const redirectUrl = sessionStorage.getItem('redirectUrl') || '/dashboard';
+      sessionStorage.removeItem('redirectUrl');
+      router.push(redirectUrl);
     } catch (error: any) {
-      toast.error(error.response?.data?.error || 'Login failed. Please check your credentials.');
+      const errorMessage = error.response?.data?.error || 'Login failed. Please check your credentials.';
+      toast.error(errorMessage);
+      throw error;
     } finally {
       setLoading(false);
     }
   };
 
-  if (checkingAuth) {
+  if (authLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center layout-creative relative overflow-hidden">
         {/* Enhanced Background Elements */}
@@ -70,7 +66,6 @@ export default function LoginPage() {
         
         <div className="relative z-10 text-center animate-fade-in">
           <div className="loading-creative w-16 h-16 mx-auto"></div>
-          {/* <p className="mt-4 text-lg text-muted">Checking authentication...</p> */}
         </div>
       </div>
     );

@@ -25,6 +25,15 @@ export async function registerUser(payload: RegisterPayload): Promise<void> {
 }
 
 export async function getMe<T = any>(): Promise<T> {
-  const res = await api.get('/api/auth/me');
-  return res.data as T;
+  try {
+    const res = await api.get('/api/auth/me');
+    return res.data as T;
+  } catch (error: any) {
+    if (error.response?.status === 401) {
+      // Clear any invalid auth state
+      localStorage.removeItem('token');
+      document.cookie = 'session_token=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT;';
+    }
+    throw error;
+  }
 }

@@ -144,10 +144,13 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
   useEffect(() => {
     if (!lastMessage || !user) return;
 
+    console.log('[useChatState] Processing message:', lastMessage.type, lastMessage);
+
     if (lastMessage.type === "eligible_users_update") {
       const timer = setTimeout(() => {
+        console.log('[useChatState] Refreshing eligible users');
         void updateEligibleUsers();
-      }, 300);
+      }, 100);
       return () => clearTimeout(timer);
     }
 
@@ -155,9 +158,17 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       const messageId =
         lastMessage.message_id || lastMessage.id || `${lastMessage.sender_id}-${lastMessage.timestamp}`;
       
+      // Skip if we've already processed this message
+      if (processedMessageIds.includes(messageId)) {
+        console.log('[useChatState] Skipping already processed message:', messageId);
+        return;
+      }
+      
       // Update last message time for this conversation
       const conversationId = lastMessage.sender_id === user.id ? lastMessage.recipient_id : lastMessage.sender_id;
       const incomingTs = normalizeTimestamp(lastMessage.timestamp);
+      
+      console.log('[useChatState] Updating conversation timestamp for:', conversationId, 'at', incomingTs);
       
       setConversationLastMessageTimes(prev => {
         const prevTs = prev[conversationId];
@@ -167,18 +178,39 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
         return prev;
       });
 
-      // Only process unread counts for received messages
-      if (lastMessage.sender_id !== user.id && !processedMessageIds.includes(messageId)) {
+      // Only process unread counts for received messages (not our own)
+      if (lastMessage.sender_id !== user.id) {
+        console.log('[useChatState] Updating unread count for message from:', lastMessage.sender_id);
+        
         setProcessedMessageIds((prev) => [...prev, messageId].slice(-1000));
+        
         setUnreadCounts((prev) => {
+          const currentCount = prev.private[lastMessage.sender_id] || 0;
+          const nextCount = currentCount + 1;
+          console.log(`[useChatState] Incrementing unread count for ${lastMessage.sender_id}: ${currentCount} -> ${nextCount}`);
+          
           const next = {
             ...prev,
-            private: { ...prev.private, [lastMessage.sender_id]: (prev.private[lastMessage.sender_id] || 0) + 1 },
+            private: { 
+              ...prev.private, 
+              [lastMessage.sender_id]: nextCount 
+            },
           };
+          
+          // Persist to localStorage
           const key = `unreadCounts_${user.id}`;
           localStorage.setItem(key, JSON.stringify(next));
+          
+          // Also update recent conversations to move this conversation to the top
+          setRecentConversations(prev => [
+            lastMessage.sender_id, 
+            ...prev.filter(id => id !== lastMessage.sender_id)
+          ]);
+          
           return next;
         });
+      } else {
+        console.log('[useChatState] Skipping own message');
       }
     }
 
@@ -229,25 +261,45 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
 
   const handleMessageActivity = useCallback(
     (userId: string, isNewMessage: boolean = false) => {
-      setRecentConversations((prev) => [userId, ...prev.filter((id) => id !== userId)]);
+      console.log(`[useChatState] handleMessageActivity for user ${userId}, isNewMessage: ${isNewMessage}`);
       
-      // Only update the last message time if this is a new message being sent
+      // Update recent conversations to move this conversation to the top
+      setRecentConversations((prev) => {
+        const updated = [userId, ...prev.filter((id) => id !== userId)];
+        console.log('[useChatState] Updated recent conversations:', updated);
+        return updated;
+      });
+      
+      // Update the last message time if this is a new message being sent
       if (isNewMessage) {
         const now = new Date().toISOString();
+        console.log(`[useChatState] Updating last message time for ${userId} to ${now}`);
         setConversationLastMessageTimes(prev => ({
           ...prev,
           [userId]: now
         }));
       }
       
-      // Always clear unread count when opening a conversation
+      // Clear unread count for this conversation
       setUnreadCounts((prev) => {
-        const next = { ...prev, private: { ...prev.private, [userId]: 0 } };
-        if (user) {
-          const key = `unreadCounts_${user.id}`;
-          localStorage.setItem(key, JSON.stringify(next));
+        // Only update if there are actually unread messages to clear
+        if (prev.private[userId] > 0) {
+          console.log(`[useChatState] Clearing unread count for ${userId}`);
+          const next = { 
+            ...prev, 
+            private: { 
+              ...prev.private, 
+              [userId]: 0 
+            } 
+          };
+          
+          if (user) {
+            const key = `unreadCounts_${user.id}`;
+            localStorage.setItem(key, JSON.stringify(next));
+          }
+          return next;
         }
-        return next;
+        return prev;
       });
     },
     [user]
