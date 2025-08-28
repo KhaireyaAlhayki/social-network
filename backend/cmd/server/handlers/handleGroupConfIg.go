@@ -587,6 +587,37 @@ func (s *Server) HandleAcceptInvitation(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		log.Printf("AcceptInvitation completed successfully")
+
+		// Send notification to the admin (inviter) that their invitation was accepted
+		group, _ := s.GroupRepo.GetByID(invitation.GroupID)
+		invitee, _ := s.UserRepo.GetByID(currentUser.ID)
+
+		// Send database notification to inviter
+		err = s.NotifRepo.CreateGroupInvitationNotification(
+			invitation.InviterID,
+			invitation.GroupID,
+			group.Name,
+			fmt.Sprintf("%s %s accepted your invitation to join %s", 
+				invitee.FirstName, invitee.LastName, group.Name),
+		)
+		if err != nil {
+			log.Printf("Failed to create acceptance notification: %v", err)
+		}
+
+		// Send real-time WebSocket notification to inviter
+		notification := map[string]interface{}{
+			"type": "group_invite_accepted",
+			"data": map[string]interface{}{
+				"group_id":   group.ID,
+				"group_name": group.Name,
+				"user_id":    currentUser.ID,
+				"user_name":  fmt.Sprintf("%s %s", invitee.FirstName, invitee.LastName),
+				"message":    fmt.Sprintf("%s %s accepted your invitation to join %s", 
+					invitee.FirstName, invitee.LastName, group.Name),
+			},
+		}
+		notificationBytes, _ := json.Marshal(notification)
+		s.WsHub.SendToUser(invitation.InviterID, notificationBytes) // Send to inviter (admin)
 	} else {
 		log.Printf("Invalid invitation: current user (%s) is not the invitee (%s)", currentUser.ID, invitation.InviteeID)
 		auth.WriteError(w, http.StatusForbidden, "You are not authorized to accept this invitation")
@@ -620,12 +651,13 @@ func (s *Server) HandleRejectInvitation(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Send rejection notification to the user who requested to join
+	// Send rejection notification
+	group, _ := s.GroupRepo.GetByID(invitation.GroupID)
+
 	if invitation.InviteeID == currentUser.ID && invitation.InviterID != currentUser.ID {
 		// This is a join request being rejected by the group creator
-		group, _ := s.GroupRepo.GetByID(invitation.GroupID)
 
-		// Send database notification
+		// Send database notification to requester
 		err = s.NotifRepo.CreateGroupJoinRequestNotification(
 			invitation.InviterID,
 			invitation.GroupID,
@@ -647,6 +679,37 @@ func (s *Server) HandleRejectInvitation(w http.ResponseWriter, r *http.Request) 
 		}
 		notificationBytes, _ := json.Marshal(notification)
 		s.WsHub.SendToUser(invitation.InviterID, notificationBytes) // Send to requester
+	} else if invitation.InviterID != currentUser.ID {
+		// This is a regular invitation being rejected by the invitee
+		// Send notification to the inviter (admin)
+		invitee, _ := s.UserRepo.GetByID(currentUser.ID)
+
+		// Send database notification to inviter
+		err = s.NotifRepo.CreateGroupInvitationNotification(
+			invitation.InviterID,
+			invitation.GroupID,
+			group.Name,
+			fmt.Sprintf("%s %s declined your invitation to join %s",
+				invitee.FirstName, invitee.LastName, group.Name),
+		)
+		if err != nil {
+			log.Printf("Failed to create rejection notification: %v", err)
+		}
+
+		// Send real-time WebSocket notification to inviter
+		notification := map[string]interface{}{
+			"type": "group_invite_declined",
+			"data": map[string]interface{}{
+				"group_id":   group.ID,
+				"group_name": group.Name,
+				"user_id":    currentUser.ID,
+				"user_name":  fmt.Sprintf("%s %s", invitee.FirstName, invitee.LastName),
+				"message":    fmt.Sprintf("%s %s declined your invitation to join %s",
+					invitee.FirstName, invitee.LastName, group.Name),
+			},
+		}
+		notificationBytes, _ := json.Marshal(notification)
+		s.WsHub.SendToUser(invitation.InviterID, notificationBytes) // Send to inviter (admin)
 	}
 
 	auth.WriteJSON(w, http.StatusOK, map[string]string{"message": "Invitation rejected successfully"})

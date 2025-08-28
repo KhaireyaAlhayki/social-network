@@ -3,6 +3,7 @@ package notifications
 import (
 	"database/sql"
 	"time"
+	"fmt"
 
 	"github.com/google/uuid"
 )
@@ -51,9 +52,10 @@ func (r *Repository) GetByUserID(userID string) ([]*Notification, error) {
 		ORDER BY created_at DESC
 	`
 
+	fmt.Printf("Fetching notifications for user %s\n", userID)
 	rows, err := r.db.Query(query, userID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("error querying notifications: %v", err)
 	}
 	defer rows.Close()
 
@@ -66,12 +68,20 @@ func (r *Repository) GetByUserID(userID string) ([]*Notification, error) {
 			&notification.Content, &notification.RelatedID, &notification.IsRead, &notification.CreatedAt,
 		)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("error scanning notification: %v", err)
 		}
+
+		fmt.Printf("Fetched notification %s: type=%s, is_read=%v\n", 
+			notification.ID, notification.Type, notification.IsRead)
 
 		notifications = append(notifications, notification)
 	}
 
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("error iterating notifications: %v", err)
+	}
+
+	fmt.Printf("Total notifications fetched for user %s: %d\n", userID, len(notifications))
 	return notifications, nil
 }
 
@@ -107,35 +117,109 @@ func (r *Repository) GetUnreadByUserID(userID string) ([]*Notification, error) {
 	return notifications, nil
 }
 
+func (r *Repository) GetByID(notificationID string) (*Notification, error) {
+	query := `
+		SELECT id, user_id, type, title, content, related_id, is_read, created_at
+		FROM notifications
+		WHERE id = ?
+	`
+
+	n := &Notification{}
+	err := r.db.QueryRow(query, notificationID).Scan(
+		&n.ID,
+		&n.UserID,
+		&n.Type,
+		&n.Title,
+		&n.Content,
+		&n.RelatedID,
+		&n.IsRead,
+		&n.CreatedAt,
+	)
+
+	if err == sql.ErrNoRows {
+		return nil, ErrNotificationNotFound
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	return n, nil
+}
+
 func (r *Repository) MarkAsRead(notificationID, userID string) error {
+	// First, get the current state for debugging
+	var currentIsRead bool
+	err := r.db.QueryRow("SELECT is_read FROM notifications WHERE id = ? AND user_id = ?", notificationID, userID).Scan(&currentIsRead)
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("error checking current read status: %v", err)
+	}
+
+	fmt.Printf("Marking notification %s as read (current is_read=%v)...\n", notificationID, currentIsRead)
+
 	query := `
 		UPDATE notifications 
-		SET is_read = TRUE 
+		SET is_read = 1 
 		WHERE id = ? AND user_id = ?
 	`
 
 	result, err := r.db.Exec(query, notificationID, userID)
 	if err != nil {
-		return err
+		return fmt.Errorf("error updating read status: %v", err)
 	}
 
 	rowsAffected, err := result.RowsAffected()
 	if err != nil {
-		return err
+		return fmt.Errorf("error getting rows affected: %v", err)
 	}
 
 	if rowsAffected == 0 {
 		return ErrNotificationNotFound
 	}
 
+	// Verify the update
+	err = r.db.QueryRow("SELECT is_read FROM notifications WHERE id = ? AND user_id = ?", notificationID, userID).Scan(&currentIsRead)
+	if err != nil {
+		return fmt.Errorf("error verifying update: %v", err)
+	}
+	fmt.Printf("Successfully updated notification %s read status to: %v\n", notificationID, currentIsRead)
+
 	return nil
 }
 
 func (r *Repository) MarkAllAsRead(userID string) error {
-	query := `UPDATE notifications SET is_read = TRUE WHERE user_id = ?`
+	// First, get the count of unread notifications for this user
+	var unreadCount int
+	err := r.db.QueryRow("SELECT COUNT(*) FROM notifications WHERE user_id = ? AND is_read = 0", userID).Scan(&unreadCount)
+	if err != nil {
+		return fmt.Errorf("error counting unread notifications: %v", err)
+	}
 
-	_, err := r.db.Exec(query, userID)
-	return err
+	if unreadCount == 0 {
+		// No unread notifications, nothing to do
+		return nil
+	}
+
+	fmt.Printf("Marking all %d notifications as read for user %s\n", unreadCount, userID)
+
+	// Use SQLite's 1 for boolean true
+	result, err := r.db.Exec(`
+		UPDATE notifications 
+		SET is_read = 1 
+		WHERE user_id = ? AND is_read = 0
+	`, userID)
+
+	if err != nil {
+		return fmt.Errorf("error updating all notifications as read: %v", err)
+	}
+
+	rowsAffected, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("error getting rows affected: %v", err)
+	}
+
+	fmt.Printf("Successfully marked %d notifications as read for user %s\n", rowsAffected, userID)
+	return nil
 }
 
 // UpdateContentByRelated updates the content of an existing notification

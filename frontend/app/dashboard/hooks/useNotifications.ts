@@ -78,48 +78,98 @@ export function useNotifications({
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
     try {
-      await api.put(`/api/notifications/${notificationId}/read`);
-      setNotifications(prev => prev.map(n => n.id === notificationId ? { ...n, is_read: true } : n));
+      // First, check if the notification is already marked as read
+      const notification = notifications.find(n => n.id === notificationId);
+      if (!notification) return false;
+      
+      // If already read, no need to do anything
+      if (notification.is_read) return true;
+      
+      // Create a copy of the current notifications to avoid state mutation issues
+      const currentNotifications = [...notifications];
+      
+      // Optimistically update the UI
+      setNotifications(prev => 
+        prev.map(n => 
+          n.id === notificationId ? { ...n, is_read: true } : n
+        )
+      );
+      
+      // Update unread count optimistically
       setUnreadNotificationCount(prev => Math.max(0, prev - 1));
-    } catch (error) {
-      // Fallback: if this notification is client-side/WS-only and not persisted, still mark it read locally
-      console.warn('Falling back to local read for notification:', notificationId, error);
-      setNotifications(prev => {
-        let wasUnread = false;
-        const next = prev.map(n => {
-          if (n.id === notificationId) {
-            wasUnread = !n.is_read;
-            return { ...n, is_read: true };
-          }
-          return n;
-        });
-        if (wasUnread) {
-          setUnreadNotificationCount(cnt => Math.max(0, cnt - 1));
+      
+      try {
+        // Make the API call to mark as read
+        const response = await api.put(`/api/notifications/${notificationId}/read`);
+        
+        // Force a refresh of notifications to ensure consistency with the backend
+        await fetchNotifications();
+        
+        // If the backend returns the updated notification, use it to update the state
+        if (response.data) {
+          setNotifications(prev => 
+            prev.map(n => 
+              n.id === notificationId ? { ...n, ...response.data, is_read: true } : n
+            )
+          );
         }
-        return next;
-      });
+        
+        // Force a refresh of notifications to ensure consistency
+        await fetchNotifications();
+        return true;
+      } catch (error) {
+        console.error('Error in mark as read API call:', error);
+        throw error; // Re-throw to be caught by the outer catch
+      }
+    } catch (error) {
+      console.error('Error marking notification as read:', error);
+      // Revert optimistic update on error
+      setNotifications(prev => 
+        prev.map(n => 
+          n.id === notificationId ? { ...n, is_read: false } : n
+        )
+      );
+      // Recalculate unread count from current state
+      setUnreadNotificationCount(notifications.filter(n => !n.is_read).length);
+      return false;
     }
   }, []);
 
   const markAllNotificationsAsRead = useCallback(async () => {
     try {
-      await api.put('/api/notifications/read-all');
+      // Optimistically update the UI
       setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
       setUnreadNotificationCount(0);
+      
+      // Make the API call
+      await api.put('/api/notifications/read-all');
+      
+      // Refresh notifications to ensure consistency with the backend
+      await fetchNotifications();
     } catch (error) {
       console.error('Error marking all notifications as read:', error);
+      // Revert optimistic update on error
+      fetchNotifications().catch(console.error);
     }
-  }, []);
+  }, [fetchNotifications]);
 
   const handleNotificationClick = useCallback(async (notification: NotificationItem) => {
-    // Persist read state for this single notification before navigating/closing
+    // Mark as read if not already read - do this first and wait for it to complete
     if (!notification.is_read && notification.id) {
       try {
         await markNotificationAsRead(notification.id);
-      } catch {
-        // already handled inside markNotificationAsRead with local fallback
+        // Force a state update to ensure the notification is marked as read in the UI
+        setNotifications(prev => 
+          prev.map(n => 
+            n.id === notification.id ? { ...n, is_read: true } : n
+          )
+        );
+      } catch (error) {
+        console.error('Failed to mark notification as read:', error);
       }
     }
+    
+    // Close the notifications dropdown after marking as read
     setShowNotifications(false);
 
     // Helper: click a tab when it becomes available to avoid races
@@ -163,6 +213,17 @@ export function useNotifications({
         clickWhenAvailable('[data-tab="invitations"]');
         break;
       }
+      case 'group_invite_accepted':
+      case 'group_invite_declined':
+        if (notification.related_id) {
+          onSetPage('groups');
+          onSetSelectedGroupId(notification.related_id);
+          pushDashboard('/groups');
+        } else {
+          onSetPage('groups');
+          pushDashboard('/groups');
+        }
+        break;
       case 'group_join_request': {
         const content = (notification.content || '').toLowerCase();
         const isAccepted = content.includes('accepted');
@@ -219,7 +280,68 @@ export function useNotifications({
       default:
         break;
     }
-  }, [markNotificationAsRead, onSetPage, onSetSelectedGroupId, onSetSelectedUserProfileId, router]);
+  }, [markNotificationAsRead, onSetPage, onSetSelectedGroupId, onSetSelectedUserProfileId, router, setShowNotifications]);
+
+  // Handle group invite updates (accepted/declined)
+  useEffect(() => {
+    const handleGroupInviteUpdate = (event: Event) => {
+      const customEvent = event as CustomEvent;
+      if (!customEvent.detail) return;
+      
+      const { type, data } = customEvent.detail;
+      if (!type || !data) return;
+
+      const { group_id, group_name, user_id, user_name } = data;
+      if (!group_id || !user_id) return;
+
+      const isAccepted = type === 'group_invite_accepted';
+      const action = isAccepted ? 'accepted' : 'declined';
+      const notificationId = `group-invite-${action}-${group_id}-${user_id}`;
+      const key = `group_invite_${action}:${group_id}:${user_id}`;
+
+      // Check if we've already processed this notification
+      if (processedKeysRef.current.has(key)) return;
+
+      // Create the notification
+      const newNotification: NotificationItem = {
+        id: notificationId,
+        type: isAccepted ? 'group_invite_accepted' : 'group_invite_declined',
+        title: `Group Invite ${isAccepted ? 'Accepted' : 'Declined'}`,
+        content: `${user_name || 'A user'} has ${action} your invitation to join ${group_name || 'the group'}`,
+        related_id: group_id,
+        sender_id: user_id,
+        is_read: false,
+        created_at: new Date().toISOString(),
+        group_id,
+        group_name,
+        user_name
+      } as any;
+
+      // Update state
+      setNotifications(prev => {
+        // Check if this exact notification already exists
+        const exists = prev.some(n => n.id === notificationId);
+        if (exists) return prev;
+        
+        processedKeysRef.current.add(key);
+        return dedupe([newNotification, ...prev]);
+      });
+
+      // Update unread count
+      setUnreadNotificationCount(prev => prev + 1);
+
+      // Show a toast notification
+      toast.success(`${user_name || 'A user'} has ${action} your invitation to join ${group_name || 'the group'}`);
+    };
+
+    // Add event listener for group invite updates
+    window.addEventListener('groupInviteUpdate', handleGroupInviteUpdate as EventListener);
+
+    // Cleanup
+    return () => {
+      window.removeEventListener('groupInviteUpdate', handleGroupInviteUpdate as EventListener);
+    };
+  }, []);
 
   // Handle custom browser events for notifications (moved from page.tsx)
   useEffect(() => {
@@ -574,6 +696,56 @@ export function useNotifications({
       console.error('Error processing WS notification:', err);
     }
   }, [lastMessage, user, notifications, processedNotificationIds]);
+
+  // Handle group invite response notifications
+  useEffect(() => {
+    const handleGroupInviteResponse = (event: CustomEvent) => {
+      const { type, groupId, groupName, userId, userName, timestamp } = event.detail;
+      const isAccepted = type === 'group_invite_accepted';
+      const action = isAccepted ? 'accepted' : 'declined';
+      const notificationId = `group-invite-${action}-${groupId}-${userId}-${Date.now()}`;
+      
+      // Skip if we've already processed this notification
+      if (processedNotificationIds.includes(notificationId)) return;
+      
+      setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+      
+      // Create the notification
+      const newNotification: NotificationItem = {
+        id: notificationId,
+        type: 'group_invite_response',
+        title: `Invitation ${action.charAt(0).toUpperCase() + action.slice(1)}`,
+        content: `${userName} has ${action} your invitation to join ${groupName}`,
+        related_id: groupId,
+        is_read: false,
+        created_at: timestamp || new Date().toISOString(),
+        sender_id: userId,
+        sender_name: userName,
+      } as any;
+      
+      // Show toast notification
+      toast.success(
+        `${userName} has ${action} your invitation to join ${groupName}`,
+        { 
+          duration: 5000, 
+          position: 'top-right',
+          id: `toast-${notificationId}`
+        }
+      );
+      
+      // Add to notifications list
+      setNotifications(prev => dedupe([newNotification, ...prev]));
+      setUnreadNotificationCount(prev => prev + 1);
+    };
+
+    // Add event listener
+    window.addEventListener('groupInviteResponse', handleGroupInviteResponse as EventListener);
+    
+    // Cleanup
+    return () => {
+      window.removeEventListener('groupInviteResponse', handleGroupInviteResponse as EventListener);
+    };
+  }, [processedNotificationIds]);
 
   // Keep unread count always in sync with the notifications array (source of truth)
   useEffect(() => {

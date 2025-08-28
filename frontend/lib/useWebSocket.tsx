@@ -142,6 +142,23 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
               }));
               break;
               
+            case 'group_invite_accepted':
+            case 'group_invite_declined':
+              // Dispatch a custom event that can be listened to by the notifications system
+              const notificationEvent = new CustomEvent('groupInviteUpdate', {
+                detail: {
+                  type: message.type,
+                  data: message.data,
+                  timestamp: new Date().toISOString()
+                }
+              });
+              window.dispatchEvent(notificationEvent);
+              
+              // Also trigger a refresh of the sent invitations list
+              const refreshEvent = new CustomEvent('refreshSentInvitations');
+              window.dispatchEvent(refreshEvent);
+              break;
+              
             default:
               console.log('[WS] Unhandled message type:', message.type);
           }
