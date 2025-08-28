@@ -8,6 +8,7 @@ import axios from 'axios'
 import toast from 'react-hot-toast'
 import api from '@/lib/axios'
 import UserListItem from '@/components/UserListItem'
+import { GROUP_EVENT_DESC_MAX, GROUP_EVENT_NAME_MAX, validateGroupOrEventDescription, validateGroupOrEventName } from '@/lib/utils/textUtils'
 
 interface User {
   id: string
@@ -119,6 +120,19 @@ export default function CreateGroupPage() {
       return
     }
 
+    // Length validation
+    const nameCheck = validateGroupOrEventName(formData.name)
+    if (!nameCheck.isValid) {
+      toast.error(nameCheck.message || `Name too long (max ${GROUP_EVENT_NAME_MAX})`)
+      return
+    }
+
+    const descCheck = validateGroupOrEventDescription(formData.description)
+    if (!descCheck.isValid) {
+      toast.error(descCheck.message || `Description too long (max ${GROUP_EVENT_DESC_MAX})`)
+      return
+    }
+
     try {
       setLoading(true)
       
@@ -218,7 +232,7 @@ export default function CreateGroupPage() {
                 onChange={handleChange}
                 placeholder="Enter group name..."
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                maxLength={100}
+                maxLength={GROUP_EVENT_NAME_MAX}
                 required
               />
               <p className="text-sm text-gray-500 mt-1">
@@ -239,7 +253,7 @@ export default function CreateGroupPage() {
                 placeholder="Describe what your group is about..."
                 rows={4}
                 className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
-                maxLength={500}
+                maxLength={GROUP_EVENT_DESC_MAX}
                 required
               />
               <p className="text-sm text-gray-500 mt-1">

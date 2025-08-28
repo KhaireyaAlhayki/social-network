@@ -31,6 +31,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
 
   // Mark this private chat as active to suppress global toasts
@@ -181,9 +182,25 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
     }
   }, [messages, recipient.id, onMessageActivity]);
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const autoSize = () => {
+    if (!inputRef.current) return;
+    const el = inputRef.current;
+    el.style.height = 'auto';
+    const maxHeight = 64; // ~2 lines (base line-height ~24px) + padding
+    const newHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${newHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  };
+
+  useEffect(() => {
+    autoSize();
+  }, [input]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newValue = e.target.value;
     setInput(newValue);
+    // Resize as user types
+    autoSize();
     
     // Real-time character limit validation
     if (newValue.length > 600) {
@@ -294,8 +311,8 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Chat header */}
-      <div className="bg-gray-100 p-3 border-b flex items-center">
-        <div className="relative mr-3">
+      <div className="bg-gray-100 p-3 border-b flex items-start gap-3">
+        <div className="relative mr-0 flex-shrink-0">
           {recipient.avatar ? (
             <img 
               src={recipient.avatar} 
@@ -310,11 +327,13 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
             </div>
           )}
         </div>
-        <div>
-          <div className="flex items-center gap-2">
-            <h3 className="font-medium">{recipient.name}</h3>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-col">
+            <h3 className="font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-snug">
+              {recipient.name}
+            </h3>
             {(recipient.followsYou || recipient.youFollow) && (
-              <span className="text-xs text-gray-500">
+              <span className="text-xs text-gray-500 mt-0.5">
                 {recipient.followsYou && recipient.youFollow ? '(mutual)' : 
                  recipient.followsYou ? '(follower)' : 
                  recipient.youFollow ? '(following)' : ''}
@@ -338,7 +357,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               onClick={() => handleMessageClick(msg)}
             >
               <div 
-                className={`max-w-xs p-3 rounded-lg break-words ${
+                className={`min-w-0 max-w-[75%] p-3 rounded-lg whitespace-pre-wrap break-words [overflow-wrap:anywhere] ${
                   msg.sender_id === currentUser.id 
                     ? 'bg-blue-500 text-white' 
                     : 'bg-gray-200'
@@ -352,7 +371,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
                     onClick={() => window.open(`http://localhost:8080${msg.content}`, '_blank')}
                   />
                 ) : (
-                  <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                  <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
                 )}
                 <p className={`text-xs mt-1 ${
                   msg.sender_id === currentUser.id 
@@ -380,8 +399,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
             Connecting...
           </div>
         )}
-        
-        {/* Character limit error */}
+              {/* Character limit error */}
         {characterLimitError && (
           <div className="mb-2 text-xs text-red-600">
             {characterLimitError}
@@ -450,13 +468,21 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
               ))}
             </div>
           )}
-          <input
+          <textarea
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={handleInputChange}
-            onKeyDown={e => e.key === 'Enter' && !selectedFile && handleSend()}
-            className="flex-1 border rounded px-3 py-2 mr-2"
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!selectedFile) handleSend();
+              }
+            }}
+            className="flex-1 border rounded px-3 py-2 mr-2 resize-none overflow-hidden max-h-16"
             placeholder="Type a message..."
             disabled={selectedFile !== null}
+            aria-label="Message input"
           />
           <button
             onClick={selectedFile ? handleSendWithFile : handleSend}

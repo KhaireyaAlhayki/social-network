@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { Calendar, Clock } from "lucide-react";
+import { GROUP_EVENT_DESC_MAX, GROUP_EVENT_NAME_MAX } from "../../../../lib/utils/textUtils";
 
 interface EventOption {
   id: string;
@@ -114,6 +115,7 @@ export default function EventsSection({
                 onChange={(e) => setNewEvent({ ...newEvent, title: e.target.value })}
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                 placeholder="Enter event title..."
+                maxLength={GROUP_EVENT_NAME_MAX}
                 required
               />
             </div>
@@ -128,6 +130,7 @@ export default function EventsSection({
                 className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none"
                 rows={3}
                 placeholder="Describe your event..."
+                maxLength={GROUP_EVENT_DESC_MAX}
                 required
               />
             </div>
@@ -281,8 +284,8 @@ export default function EventsSection({
                             <div className="bg-blue-100 p-2 rounded-lg">
                               <Calendar className="w-5 h-5 text-blue-600" />
                             </div>
-                            <div>
-                              <h3 className="font-semibold text-lg">{event.title}</h3>
+                            <div className="min-w-0">
+                              <h3 className="font-semibold text-lg whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{event.title}</h3>
                               <p className="text-sm text-blue-600 font-medium">Created by {event.creator_name || 'Unknown User'}</p>
                             </div>
                           </div>
@@ -293,7 +296,7 @@ export default function EventsSection({
                           )}
                         </div>
                         
-                        <p className="text-gray-700 mb-4">{event.description}</p>
+                        <p className="text-gray-700 mb-4 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{event.description}</p>
                         
                         <div className="flex items-center gap-6 text-sm text-gray-600 mb-4">
                           <div className="flex items-center gap-2">

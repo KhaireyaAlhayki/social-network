@@ -36,6 +36,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const emojiList = ['😀','😂','😍','😎','😭','👍','🎉','🔥','❤️','😅','😇','😉','😜','🤔','🙌','🥳','😡','🤩','😏'];
   
   // Mark this group chat as active to suppress global toasts
@@ -166,9 +167,24 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
     setInput("");
   };
 
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const autoSize = () => {
+    if (!inputRef.current) return;
+    const el = inputRef.current;
+    el.style.height = 'auto';
+    const maxHeight = 64; // ~2 lines
+    const newHeight = Math.min(el.scrollHeight, maxHeight);
+    el.style.height = `${newHeight}px`;
+    el.style.overflowY = el.scrollHeight > maxHeight ? 'auto' : 'hidden';
+  };
+
+  useEffect(() => {
+    autoSize();
+  }, [input]);
+
+  const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     const newValue = e.target.value;
     setInput(newValue);
+    autoSize();
     
     // Real-time character limit validation
     if (newValue.length > 600) {
@@ -265,9 +281,9 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
   return (
     <div className="flex flex-col h-full border rounded-lg overflow-hidden">
       {/* Header */}
-      <div className="bg-gray-100 p-3 border-b flex items-center">
-        <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center overflow-hidden">
+      <div className="bg-gray-100 p-3 border-b flex items-start gap-2">
+        <div className="flex items-start gap-2 w-full">
+          <div className="w-8 h-8 rounded-full bg-blue-500 flex items-center justify-center overflow-hidden flex-shrink-0">
             {groupAvatarPath ? (
               <img
                 src={getAvatarUrl(groupAvatarPath)}
@@ -278,8 +294,8 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
               <Users className="h-4 w-4 text-white" />
             )}
           </div>
-          <div>
-            <h3 className="font-medium">{groupName}</h3>
+          <div className="min-w-0 flex-1">
+            <h3 className="font-medium whitespace-pre-wrap break-words [overflow-wrap:anywhere] leading-snug">{groupName}</h3>
             <span className="text-xs text-gray-500">Group Chat</span>
           </div>
         </div>
@@ -299,7 +315,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
               key={msg.id}
               className={`flex ${msg.sender_id === currentUser.id ? 'justify-end' : 'justify-start'}`}
             >
-              <div className={`flex items-start gap-2 max-w-xs ${msg.sender_id === currentUser.id ? 'flex-row-reverse' : ''}`}>
+              <div className={`flex items-start gap-2 max-w-[75%] ${msg.sender_id === currentUser.id ? 'flex-row-reverse' : ''}`}>
                 {msg.sender_id !== currentUser.id && (
                   <div className="w-8 h-8 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
                     {msg.sender_avatar ? (
@@ -320,7 +336,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
                     <p className="text-xs text-gray-500 mb-1">{msg.sender_name}</p>
                   )}
                   <div 
-                    className={`p-3 rounded-lg break-words max-w-full ${
+                    className={`p-3 rounded-lg whitespace-pre-wrap break-words [overflow-wrap:anywhere] max-w-full ${
                       msg.sender_id === currentUser.id 
                         ? 'bg-blue-500 text-white' 
                         : 'bg-gray-200'
@@ -334,7 +350,7 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
                         onClick={() => window.open(`http://localhost:8080${msg.content}`, '_blank')}
                       />
                     ) : (
-                      <p className="whitespace-pre-wrap break-words">{msg.content}</p>
+                      <p className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{msg.content}</p>
                     )}
                     <p className={`text-xs mt-1 ${
                       msg.sender_id === currentUser.id 
@@ -438,13 +454,21 @@ export default function GroupChat({ currentUser, groupId, groupName, onClose, on
               ))}
             </div>
           )}
-          <input
+          <textarea
+            ref={inputRef}
+            rows={1}
             value={input}
             onChange={handleInputChange}
-            onKeyDown={e => e.key === 'Enter' && !selectedFile && handleSend()}
-            className="flex-1 border rounded px-3 py-2 mr-2"
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                if (!selectedFile) handleSend();
+              }
+            }}
+            className="flex-1 border rounded px-3 py-2 mr-2 resize-none overflow-hidden max-h-16"
             placeholder="Type a message..."
             disabled={selectedFile !== null}
+            aria-label="Message input"
           />
           <button
             onClick={selectedFile ? handleSendWithFile : handleSend}

@@ -37,7 +37,7 @@ export default function GroupHeader({
 }) {
   return (
     <div className="flex items-center gap-4 mb-8">
-      <div className="flex items-start gap-4 flex-1">
+      <div className="flex items-start gap-4 flex-1 min-w-0">
         <div className="w-16 h-16 bg-blue-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
           {group.avatar_path ? (
             <img
@@ -49,9 +49,9 @@ export default function GroupHeader({
             <Users className="w-8 h-8 text-blue-600" />
           )}
         </div>
-        <div className="flex-1">
-          <h1 className="text-3xl font-bold text-gray-900">{group.name}</h1>
-          <p className="text-gray-600 mt-2">{group.description}</p>
+        <div className="flex-1 min-w-0">
+          <h1 className="text-3xl font-bold text-gray-900 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{group.name}</h1>
+          <p className="text-gray-600 mt-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{group.description}</p>
           <div className="flex items-center gap-4 mt-3 text-sm text-gray-500">
             <span className="flex items-center gap-1">
               <Users className="w-4 h-4" />

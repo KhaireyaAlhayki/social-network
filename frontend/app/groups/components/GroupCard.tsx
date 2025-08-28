@@ -24,7 +24,7 @@ export default function GroupCard({
     <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden hover:shadow-md transition-shadow">
       <div className="p-6">
         <div className="flex items-start justify-between mb-4">
-          <div className="flex items-start gap-3 flex-1">
+          <div className="flex items-start gap-3 flex-1 min-w-0">
             <div className="w-12 h-12 bg-blue-100 rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
               {group.avatar_path ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -37,9 +37,9 @@ export default function GroupCard({
                 <Users className="w-6 h-6 text-blue-600" />
               )}
             </div>
-            <div className="flex-1">
-              <h3 className="text-lg font-semibold text-gray-900 mb-2">{group.name}</h3>
-              <p className="text-gray-600 text-sm line-clamp-2">{group.description}</p>
+            <div className="flex-1 min-w-0">
+              <h3 className="text-lg font-semibold text-gray-900 mb-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{group.name}</h3>
+              <p className="text-gray-600 text-sm line-clamp-2 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{group.description}</p>
             </div>
           </div>
         </div>

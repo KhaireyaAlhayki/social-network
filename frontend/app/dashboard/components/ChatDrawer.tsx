@@ -151,7 +151,7 @@ export default function ChatDrawer({
                         className="w-full flex items-center space-x-3 p-3 rounded-xl hover:bg-gradient-to-r hover:from-primary-50/70 hover:to-secondary-50/70 text-left relative transition-all duration-300 hover:shadow-soft group"
                         style={{ animationDelay: `${index * 0.05}s` }}
                       >
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-neutral-300 to-neutral-400 flex items-center justify-center overflow-hidden shadow-soft group-hover:shadow-glow transition-all duration-300">
+                        <div className="w-10 h-10 rounded-full bg-gradient-to-br from-neutral-300 to-neutral-400 flex items-center justify-center overflow-hidden shadow-soft group-hover:shadow-glow transition-all duration-300 flex-shrink-0">
                           {u.avatar ? (
                             <img src={u.avatar} alt={u.name} className="w-full h-full object-cover" />
                           ) : (
@@ -160,9 +160,9 @@ export default function ChatDrawer({
                             </span>
                           )}
                         </div>
-                        <div className="flex-1">
-                          <h5 className="font-medium text-neutral-900 text-sm group-hover:text-primary-700 transition-colors duration-300">{u.name}</h5>
-                          <p className="text-xs text-neutral-500 group-hover:text-neutral-600 transition-colors duration-300">
+                        <div className="flex-1 min-w-0">
+                          <h5 className="font-medium text-neutral-900 text-sm group-hover:text-primary-700 transition-colors duration-300 truncate">{u.name}</h5>
+                          <p className="text-xs text-neutral-500 group-hover:text-neutral-600 transition-colors duration-300 truncate">
                             {u.followsYou && u.youFollow
                               ? "Mutual"
                               : u.followsYou
@@ -225,7 +225,7 @@ export default function ChatDrawer({
                           className="w-full flex items-center space-x-3 p-3 rounded-xl hover:bg-gradient-to-r hover:from-secondary-50/70 hover:to-primary-50/70 text-left relative transition-all duration-300 hover:shadow-soft group"
                           style={{ animationDelay: `${index * 0.05}s` }}
                         >
-                          <div className="w-10 h-10 rounded-full bg-neutral-200 flex items-center justify-center overflow-hidden shadow-soft group-hover:shadow-glow transition-all duration-300">
+                          <div className="w-10 h-10 rounded-full bg-neutral-200 flex items-center justify-center overflow-hidden shadow-soft group-hover:shadow-glow transition-all duration-300 flex-shrink-0">
                             {group.avatar_path ? (
                               <img
                                 src={getAvatarUrl(group.avatar_path)}
@@ -236,9 +236,9 @@ export default function ChatDrawer({
                               <Users className="h-5 w-5 text-white" />
                             )}
                           </div>
-                          <div className="flex-1">
-                            <h5 className="font-medium text-neutral-900 text-sm group-hover:text-secondary-700 transition-colors duration-300">{group.name}</h5>
-                            <p className="text-xs text-neutral-500 group-hover:text-neutral-600 transition-colors duration-300">{group.member_count} members</p>
+                          <div className="flex-1 min-w-0">
+                            <h5 className="font-medium text-neutral-900 text-sm group-hover:text-secondary-700 transition-colors duration-300 truncate">{group.name}</h5>
+                            <p className="text-xs text-neutral-500 group-hover:text-neutral-600 transition-colors duration-300 truncate">{group.member_count} members</p>
                           </div>
                           {unreadCount > 0 && (
                             <span className="bg-gradient-to-r from-secondary-500 to-primary-500 text-white text-xs rounded-full h-5 w-5 flex items-center justify-center font-medium shadow-glow animate-bounce-gentle">

@@ -6,6 +6,7 @@ import toast from 'react-hot-toast'
 
 import type { Event, EventVoterDetails } from '../../../../types/group'
 import { formatEventDate, isEventPast } from '../../../../lib/utils/groups'
+import { GROUP_EVENT_DESC_MAX, GROUP_EVENT_NAME_MAX, validateGroupOrEventDescription, validateGroupOrEventName } from '../../../../lib/utils/textUtils'
 
 export function useEvents(groupId: string, isMember?: boolean) {
   const [events, setEvents] = useState<Event[]>([])
@@ -42,6 +43,19 @@ export function useEvents(groupId: string, isMember?: boolean) {
 
     if (!newEvent.title.trim() || !newEvent.description.trim() || !newEvent.event_date) {
       toast.error('Please fill in all fields')
+      return
+    }
+
+    // Length validation for title and description
+    const titleCheck = validateGroupOrEventName(newEvent.title)
+    if (!titleCheck.isValid) {
+      toast.error(titleCheck.message || `Title too long (max ${GROUP_EVENT_NAME_MAX})`)
+      return
+    }
+
+    const descCheck = validateGroupOrEventDescription(newEvent.description)
+    if (!descCheck.isValid) {
+      toast.error(descCheck.message || `Description too long (max ${GROUP_EVENT_DESC_MAX})`)
       return
     }
 
