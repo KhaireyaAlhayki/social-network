@@ -41,6 +41,9 @@ export default function ChatDrawer({
   sortedUserGroups,
 }: ChatDrawerProps) {
   if (!chatState.isOpen) return null;
+  // Sum totals for tab-level badges
+  const privateUnreadTotal = Object.values(unreadCounts.private || {}).reduce((sum, c) => sum + (c || 0), 0);
+  const groupUnreadTotal = Object.values(unreadCounts.groups || {}).reduce((sum, c) => sum + (c || 0), 0);
   return (
     <div className="fixed bottom-0 right-0 w-full md:w-[540px] h-[560px] bg-white shadow-glow-lg rounded-t-2xl border border-neutral-200/50 flex flex-col z-50 backdrop-blur-sm">
       <div className="flex justify-between items-center p-4 border-b border-neutral-200/50 bg-gradient-to-r from-primary-50/80 to-secondary-50/80 rounded-t-2xl">
@@ -98,6 +101,11 @@ export default function ChatDrawer({
             <span className="flex items-center gap-2 justify-center">
               <Heart className="w-4 h-4" />
               Private Chat
+              {privateUnreadTotal > 0 && (
+                <span className="ml-2 bg-gradient-to-r from-primary-500 to-secondary-500 text-white text-[10px] rounded-full h-4 min-w-4 px-1 flex items-center justify-center font-medium shadow-glow">
+                  {privateUnreadTotal > 99 ? "99+" : privateUnreadTotal}
+                </span>
+              )}
             </span>
           </button>
           <button
@@ -111,6 +119,11 @@ export default function ChatDrawer({
             <span className="flex items-center gap-2 justify-center">
               <Users className="w-4 h-4" />
               Group Chat
+              {groupUnreadTotal > 0 && (
+                <span className="ml-2 bg-gradient-to-r from-secondary-500 to-primary-500 text-white text-[10px] rounded-full h-4 min-w-4 px-1 flex items-center justify-center font-medium shadow-glow">
+                  {groupUnreadTotal > 99 ? "99+" : groupUnreadTotal}
+                </span>
+              )}
             </span>
           </button>
         </div>

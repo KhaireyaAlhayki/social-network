@@ -92,7 +92,7 @@ export const ProfilePage: React.FC = () => {
       )}
       {editing && profile && (
         <div className="fixed inset-0 flex items-center justify-center bg-black bg-opacity-30 z-50">
-          <div className="bg-white rounded-lg p-6 shadow-xl w-full max-w-lg">
+          <div className="bg-white rounded-lg p-6 shadow-xl w-full max-w-lg max-h-[90vh] overflow-auto mx-4">
             <EditProfile
               user={profile}
               onClose={() => setEditing(false)}

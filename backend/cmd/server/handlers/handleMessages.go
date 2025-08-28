@@ -5,7 +5,6 @@ import (
 	"log"
 	"net/http"
 
-
 	"social-network/internal/auth"
 	"social-network/internal/messages"
 )

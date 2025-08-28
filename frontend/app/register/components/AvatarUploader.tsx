@@ -36,31 +36,50 @@ export default function AvatarUploader({ register, onChangeFile }: Props) {
         Profile picture <span className="text-neutral-400">(optional)</span>
       </label>
       <div className="space-y-4">
-        <div className="relative">
-          <input
-            id="avatar"
-            type="file"
-            accept="image/*"
-            className="input cursor-pointer"
-            {...register('avatar')}
-            ref={avatarInputRef}
-            onChange={handleChange}
-          />
-          <div className="absolute inset-y-0 right-0 pr-4 flex items-center pointer-events-none">
-            <Camera className="h-5 w-5 text-neutral-400" />
-          </div>
-        </div>
+        {/* Hidden native input */}
+        <input
+          id="avatar"
+          type="file"
+          accept="image/*"
+          className="sr-only"
+          {...register('avatar')}
+          ref={avatarInputRef}
+          onChange={handleChange}
+        />
+
+        {/* Styled trigger */}
+        <label
+          htmlFor="avatar"
+          className="w-full cursor-pointer flex items-center justify-between gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-3 hover:border-neutral-300 hover:bg-neutral-50 transition-colors group"
+        >
+          <span className="flex items-center gap-3 text-sm text-neutral-700">
+            <span className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600 group-hover:bg-neutral-200">
+              <Camera className="h-5 w-5" />
+            </span>
+            <span className="flex flex-col">
+              <span className="font-medium">
+                {preview ? 'Change profile picture' : 'Upload profile picture'}
+              </span>
+              <span className="text-xs text-neutral-500">
+                PNG, JPG up to 5MB
+              </span>
+            </span>
+          </span>
+          <span className="text-xs text-neutral-500 truncate max-w-[45%]">
+            {preview ? 'Selected' : 'No file chosen'}
+          </span>
+        </label>
 
         {preview && (
-          <div className="flex items-center gap-4 p-4 bg-neutral-50 rounded-xl border-2 border-dashed border-neutral-200">
+          <div className="flex items-center gap-4 p-4 bg-neutral-50 rounded-xl border border-neutral-200">
             <img
               src={preview}
               alt="Avatar preview"
-              className="w-20 h-20 object-cover rounded-full border-2 border-white shadow-soft"
+              className="w-16 h-16 object-cover rounded-full border-2 border-white shadow-sm"
             />
             <div className="flex-1">
               <p className="text-sm font-medium text-neutral-700">Profile picture selected</p>
-              <p className="text-xs text-neutral-500">Click remove to change</p>
+              <p className="text-xs text-neutral-500">Click change above to choose a different image</p>
             </div>
             <button
               type="button"

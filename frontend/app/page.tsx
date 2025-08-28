@@ -13,38 +13,17 @@ export default function HomePage() {
     const checkAuth = async () => {
       try {
         await api.get('/api/auth/me');
-        router.push('/dashboard');
+        router.replace('/dashboard');
       } catch {
-        router.push('/login');
+        router.replace('/login');
       }
     };
 
-    // Simulate loading states for better UX
-    const loadingStates = [
-      'Initializing...',
-      'Loading components...',
-      'Preparing interface...',
-      'Almost ready...',
-      'Redirecting...'
-    ];
-
-    let currentState = 0;
-    const interval = setInterval(() => {
-      if (currentState < loadingStates.length - 1) {
-        setLoadingText(loadingStates[currentState]);
-        currentState++;
-      }
-    }, 800);
-
-    // Check auth after a brief delay for better UX
-    const authTimer = setTimeout(() => {
+    // Redirect immediately without delay
     checkAuth();
-    }, 2000);
 
-    return () => {
-      clearInterval(interval);
-      clearTimeout(authTimer);
-    };
+    // No timers to clear
+    return () => {};
   }, [router]);
 
   return (

@@ -84,8 +84,8 @@ const NotificationsDropdown: React.FC<NotificationsDropdownProps> = ({
                   }`}
                   style={{ animationDelay: `${index * 0.05}s` }}
                 >
-                  <div className="flex items-start justify-between">
-                    <div className="flex-1 pr-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex-1 pr-1">
                       <p className="text-sm font-medium text-neutral-900 group-hover:text-primary-700 transition-colors duration-300">
                         {notification.title || "Notification"}
                       </p>

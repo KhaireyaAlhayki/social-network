@@ -117,7 +117,8 @@ export default function FollowWSListener() {
         break;
         
       case 'follow_request':
-        showFollowRequestNotification(message);
+        // Duplicate prevention: follow_request toasts and list updates are handled in
+        // useNotifications (via lastMessage and custom events). Skip here to avoid double toasts.
         break;
         
       case 'join_request':

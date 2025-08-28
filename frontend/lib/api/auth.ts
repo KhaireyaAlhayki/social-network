@@ -37,3 +37,8 @@ export async function getMe<T = any>(): Promise<T> {
     throw error;
   }
 }
+
+export async function logout(): Promise<void> {
+  // Invalidate the server-side session cookie
+  await api.post('/api/auth/logout');
+}

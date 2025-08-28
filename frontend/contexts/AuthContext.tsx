@@ -1,7 +1,7 @@
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { getMe } from '@/lib/api/auth';
-import api from '@/lib/axios';
-import { useRouter } from 'next/navigation';
+ 'use client';
+ import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
+ import { getMe, logout as logoutApi } from '@/lib/api/auth';
+ import api from '@/lib/axios';
 
 export type User = {
   id: string;
@@ -49,21 +49,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = async () => {
     try {
-      // Clear user data
-      setUser(null);
-      
-      // Clear any tokens from localStorage
-      localStorage.removeItem('token');
-      
-      // Add a small delay to ensure all cleanup is done before redirecting
-      await new Promise(resolve => setTimeout(resolve, 100));
-      
-      // Redirect to login page
-      window.location.href = '/login';
+      // Invalidate server session
+      await logoutApi();
     } catch (error) {
-      console.error('Error during logout:', error);
-      // Still redirect even if there was an error
-      window.location.href = '/login';
+      // Log but continue client cleanup
+      console.error('Error during logout API call:', error);
+    } finally {
+      // Clear client auth state regardless
+      setUser(null);
+      localStorage.removeItem('token');
     }
   };
 

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useForm } from 'react-hook-form';
 import { useAuth } from '../../contexts/AuthContext';
 import toast from 'react-hot-toast';
@@ -17,6 +18,12 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
   const { login, isAuthenticated, loading: authLoading } = useAuth();
+  
+  // Prefetch routes to make navigation feel instant
+  useEffect(() => {
+    router.prefetch('/');
+    router.prefetch('/dashboard');
+  }, [router]);
   
   const {
     register,
@@ -87,11 +94,13 @@ export default function LoginPage() {
         {/* Enhanced Header */}
         <div className="text-center mb-8 animate-fade-in">
           <div className="relative">
-            <div className="w-20 h-20 mx-auto bg-gradient-to-br from-primary-500 to-secondary-500 rounded-2xl shadow-glow-lg flex items-center justify-center mb-6 animate-scale-in">
-              <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 20 20">
-                <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
-              </svg>
-            </div>
+            <Link href="/" aria-label="Go to Home" className="inline-block group">
+              <div className="w-20 h-20 mx-auto bg-gradient-to-br from-primary-500 to-secondary-500 rounded-2xl shadow-glow-lg flex items-center justify-center mb-6 animate-scale-in group-hover:scale-105 transition-transform">
+                <svg className="w-10 h-10 text-white" fill="currentColor" viewBox="0 0 20 20">
+                  <path d="M13 6a3 3 0 11-6 0 3 3 0 016 0zM18 8a2 2 0 11-4 0 2 2 0 014 0zM14 15a4 4 0 00-8 0v3h8v-3z" />
+                </svg>
+              </div>
+            </Link>
           </div>
           
           <h1 className="gradient-text font-display font-bold text-4xl mb-2 animate-fade-in-up">

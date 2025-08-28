@@ -11,6 +11,7 @@ interface Props {
 
 export default function PasswordFields({ register, errors, passwordValue }: Props) {
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirm, setShowConfirm] = useState(false);
 
   const computePasswordStrength = (pw: string) => {
     const hasUpper = /[A-Z]/.test(pw);
@@ -57,7 +58,7 @@ export default function PasswordFields({ register, errors, passwordValue }: Prop
           Password
         </label>
         <div className="relative">
-          <div className="absolute left-0 top-1 pl-4 flex items-center pointer-events-none z-10">
+          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
             <Lock className="h-5 w-5 text-neutral-400" />
           </div>
           <input
@@ -179,20 +180,32 @@ export default function PasswordFields({ register, errors, passwordValue }: Prop
           Confirm password
         </label>
         <div className="relative">
-          <div className="absolute left-0 top-1 pl-4 flex items-center pointer-events-none z-10">
+          <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none z-10">
             <Lock className="h-5 w-5 text-neutral-400" />
           </div>
           <input
             id="confirmPassword"
-            type="password"
+            type={showConfirm ? 'text' : 'password'}
             autoComplete="new-password"
-            className={`input pl-12 ${errors.confirmPassword ? 'input-error' : ''}`}
+            className={`input pl-12 pr-12 ${errors.confirmPassword ? 'input-error' : ''}`}
             placeholder="Confirm your password"
             {...register('confirmPassword', {
               required: 'Please confirm your password',
               validate: (value) => value === passwordValue || 'Passwords do not match',
             })}
           />
+          <button
+            type="button"
+            className="absolute inset-y-0 right-0 pr-4 flex items-center hover:text-neutral-600 transition-colors"
+            onClick={() => setShowConfirm(!showConfirm)}
+            aria-label={showConfirm ? 'Hide confirm password' : 'Show confirm password'}
+          >
+            {showConfirm ? (
+              <EyeOff className="h-5 w-5" />
+            ) : (
+              <Eye className="h-5 w-5" />
+            )}
+          </button>
         </div>
         {errors.confirmPassword && (
           <p className="form-error">{errors.confirmPassword.message as string}</p>

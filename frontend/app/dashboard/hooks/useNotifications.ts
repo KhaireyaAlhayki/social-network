@@ -1,7 +1,8 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import api from "../../../lib/axios";
+import { getAvatarUrl } from "../../../lib/utils/avatar";
 import type { NotificationItem } from "../types";
 import toast from "react-hot-toast";
 
@@ -110,9 +111,14 @@ export function useNotifications({
     }
   }, []);
 
-  const handleNotificationClick = useCallback((notification: NotificationItem) => {
-    if (!notification.is_read) {
-      void markNotificationAsRead(notification.id);
+  const handleNotificationClick = useCallback(async (notification: NotificationItem) => {
+    // Persist read state for this single notification before navigating/closing
+    if (!notification.is_read && notification.id) {
+      try {
+        await markNotificationAsRead(notification.id);
+      } catch {
+        // already handled inside markNotificationAsRead with local fallback
+      }
     }
     setShowNotifications(false);
 
@@ -313,11 +319,126 @@ export function useNotifications({
     };
   }, []);
 
-  // Process WebSocket message for group-related notifications
+  // Process WebSocket message for group- and follow-related notifications
   useEffect(() => {
     if (!lastMessage) return;
 
     try {
+      // Real-time follow request (private profiles)
+      if (lastMessage.type === 'follow_request') {
+        const senderId = lastMessage.sender_id;
+        const senderName = lastMessage.sender_name || 'Someone';
+        if (!senderId) return;
+        const key = `follow_request:${senderId}`;
+        if (!processedNotificationIds.includes(key)) {
+          setProcessedNotificationIds(prev => [...prev, key].slice(-1000));
+          // Toast with avatar (no JSX in .ts file)
+          toast.custom((t) => React.createElement(
+            'div',
+            { className: `card shadow-soft px-3 py-2 rounded-xl flex items-center gap-3 ${t.visible ? 'animate-enter' : 'animate-leave'}` },
+            lastMessage.sender_avatar
+              ? React.createElement('img', {
+                  src: getAvatarUrl(lastMessage.sender_avatar),
+                  alt: String(senderName),
+                  className: 'w-8 h-8 rounded-full object-cover'
+                })
+              : React.createElement(
+                  'div',
+                  { className: 'w-8 h-8 rounded-full bg-neutral-200 flex items-center justify-center text-neutral-600 text-sm' },
+                  String(senderName).charAt(0).toUpperCase()
+                ),
+            React.createElement(
+              'div',
+              null,
+              React.createElement('p', { className: 'text-sm font-medium text-neutral-900' }, 'New Follow Request'),
+              React.createElement('p', { className: 'text-sm text-neutral-700' }, `${senderName} wants to follow you`)
+            )
+          ), { duration: 4000, id: `toast-follow-request-${senderId}` });
+          const newNotification: NotificationItem = {
+            id: `follow-${senderId}-${lastMessage.timestamp || Date.now()}`,
+            type: 'follow_request',
+            title: 'New Follow Request',
+            content: `${senderName} wants to follow you`,
+            related_id: senderId,
+            is_read: false,
+            created_at: new Date().toISOString(),
+            ...(lastMessage.sender_avatar ? { sender_avatar: lastMessage.sender_avatar } : {}),
+            ...(senderName ? { sender_name: senderName } as any : {}),
+          } as any;
+          setNotifications(prev => dedupe([newNotification, ...prev]));
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+        return;
+      }
+
+      // Real-time new follower (public profiles)
+      if (lastMessage.type === 'new_follower') {
+        const senderId = lastMessage.sender_id;
+        const senderName = lastMessage.sender_name || 'Someone';
+        if (!senderId) return;
+        const key = `new_follower:${senderId}`;
+        if (!processedNotificationIds.includes(key)) {
+          setProcessedNotificationIds(prev => [...prev, key].slice(-1000));
+          // Toast with avatar (no JSX in .ts file)
+          toast.custom((t) => React.createElement(
+            'div',
+            { className: `card shadow-soft px-3 py-2 rounded-xl flex items-center gap-3 ${t.visible ? 'animate-enter' : 'animate-leave'}` },
+            lastMessage.sender_avatar
+              ? React.createElement('img', {
+                  src: getAvatarUrl(lastMessage.sender_avatar),
+                  alt: String(senderName),
+                  className: 'w-8 h-8 rounded-full object-cover'
+                })
+              : React.createElement(
+                  'div',
+                  { className: 'w-8 h-8 rounded-full bg-neutral-200 flex items-center justify-center text-neutral-600 text-sm' },
+                  String(senderName).charAt(0).toUpperCase()
+                ),
+            React.createElement(
+              'div',
+              null,
+              React.createElement('p', { className: 'text-sm font-medium text-neutral-900' }, 'New Follower'),
+              React.createElement('p', { className: 'text-sm text-neutral-700' }, `${senderName} followed you`)
+            )
+          ), { duration: 4000, id: `toast-new-follower-${senderId}` });
+          const newNotification: NotificationItem = {
+            id: `new-follower-${senderId}-${lastMessage.timestamp || Date.now()}`,
+            type: 'new_follower',
+            title: 'New Follower',
+            content: `${senderName} followed you`,
+            related_id: senderId,
+            is_read: false,
+            created_at: new Date().toISOString(),
+            ...(lastMessage.sender_avatar ? { sender_avatar: lastMessage.sender_avatar } : {}),
+            ...(senderName ? { sender_name: senderName } as any : {}),
+          } as any;
+          setNotifications(prev => dedupe([newNotification, ...prev]));
+          setUnreadNotificationCount(prev => prev + 1);
+        }
+        return;
+      }
+
+      // Real-time removal of a specific notification (e.g., on unfollow)
+      if (lastMessage.type === 'notification_remove' && lastMessage.data) {
+        const nType = String(lastMessage.data.notification_type || '').trim();
+        const senderId = String(lastMessage.data.sender_id || '').trim();
+        if (!nType || !senderId) return;
+
+        setNotifications(prev => {
+          const removedUnread = prev.filter(n => n.type === nType && (n.related_id === senderId || (n as any).sender_id === senderId) && !n.is_read).length;
+          if (removedUnread > 0) {
+            setUnreadNotificationCount(cnt => Math.max(0, cnt - removedUnread));
+          }
+          return prev.filter(n => !(n.type === nType && (n.related_id === senderId || (n as any).sender_id === senderId)));
+        });
+
+        // Clear dedupe keys so a new follow from the same user will notify again
+        const key = `${nType}:${senderId}`;
+        setProcessedNotificationIds(prev => prev.filter(k => k !== key));
+        processedKeysRef.current.delete(key);
+        return;
+      }
+
       if (lastMessage.type === 'group_event' && lastMessage.data) {
         const eventKey = lastMessage.data.event_id
           || `${lastMessage.data.group_id}:${lastMessage.data.name || lastMessage.data.title || lastMessage.data.message}`;
@@ -340,6 +461,9 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          // Toast similar to chat message positioning
+          const inviterMsg = `${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`;
+          toast.success(inviterMsg, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           const newNotification: NotificationItem = {
             id: notificationId,
             type: 'join_request',
@@ -359,6 +483,8 @@ export function useNotifications({
         const notificationId = `${groupId}-invite-${lastMessage.timestamp}`;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          // Toast at top-right like chat message toasts
+          toast.success(`${inviter} invited you to join ${groupName}`, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           const newNotification: NotificationItem = {
             id: notificationId,
             type: 'group_invitation',
@@ -375,6 +501,7 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-accepted-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           setNotifications(prev => {
             let updated = false;
             const mapped = prev.map(n => {
@@ -405,6 +532,7 @@ export function useNotifications({
         const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
         if (!processedNotificationIds.includes(notificationId)) {
           setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+          toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           setNotifications(prev => {
             let updated = false;
             const mapped = prev.map(n => {
@@ -446,6 +574,11 @@ export function useNotifications({
       console.error('Error processing WS notification:', err);
     }
   }, [lastMessage, user, notifications, processedNotificationIds]);
+
+  // Keep unread count always in sync with the notifications array (source of truth)
+  useEffect(() => {
+    setUnreadNotificationCount(notifications.filter(n => !n.is_read).length);
+  }, [notifications]);
 
   return {
     notifications,

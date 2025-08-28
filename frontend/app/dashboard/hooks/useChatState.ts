@@ -38,14 +38,38 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
 
   const [eligibleUsers, setEligibleUsers] = useState<ChatUser[]>([]);
   const [userGroups, setUserGroups] = useState<any[]>([]);
-  const [unreadCounts, setUnreadCounts] = useState<{ private: Record<string, number>; groups: Record<string, number> }>({
-    private: {},
-    groups: {},
+  const [unreadCounts, setUnreadCounts] = useState<{ private: Record<string, number>; groups: Record<string, number> }>(() => {
+    try {
+      if (user) {
+        const key = `unreadCounts_${user.id}`;
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(key) : null;
+        if (saved) return JSON.parse(saved);
+      }
+    } catch {}
+    return { private: {}, groups: {} };
   });
-  const [groupLastMessageTimes, setGroupLastMessageTimes] = useState<Record<string, string>>({});
+  const [groupLastMessageTimes, setGroupLastMessageTimes] = useState<Record<string, string>>(() => {
+    try {
+      if (user) {
+        const key = `groupLastMessageTimes_${user.id}`;
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(key) : null;
+        if (saved) return JSON.parse(saved);
+      }
+    } catch {}
+    return {};
+  });
   const [processedMessageIds, setProcessedMessageIds] = useState<string[]>([]);
   const [recentConversations, setRecentConversations] = useState<string[]>([]);
-  const [conversationLastMessageTimes, setConversationLastMessageTimes] = useState<Record<string, string>>({});
+  const [conversationLastMessageTimes, setConversationLastMessageTimes] = useState<Record<string, string>>(() => {
+    try {
+      if (user) {
+        const key = `conversationLastMessageTimes_${user.id}`;
+        const saved = typeof window !== 'undefined' ? localStorage.getItem(key) : null;
+        if (saved) return JSON.parse(saved);
+      }
+    } catch {}
+    return {};
+  });
 
   // Normalize various timestamp formats (ISO string, epoch seconds/millis, numeric string)
   const normalizeTimestamp = useCallback((ts?: string | number | null): string => {
@@ -69,9 +93,14 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     return new Date().toISOString();
   }, []);
 
+  // Track storage hydration to avoid clobbering saved values on first render
+  const hasHydratedRef = useRef(false);
+
   // Load from localStorage on mount / user change
   useEffect(() => {
     if (!user) return;
+    // mark not hydrated before reloading for a new user
+    hasHydratedRef.current = false;
 
     try {
       const key = `unreadCounts_${user.id}`;
@@ -90,23 +119,26 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       const saved = localStorage.getItem(key);
       if (saved) setConversationLastMessageTimes(JSON.parse(saved));
     } catch {}
+
+    // finished hydration
+    hasHydratedRef.current = true;
   }, [user]);
 
   // Persist to localStorage when counts change
   useEffect(() => {
-    if (!user) return;
+    if (!user || !hasHydratedRef.current) return;
     const key = `unreadCounts_${user.id}`;
     localStorage.setItem(key, JSON.stringify(unreadCounts));
   }, [unreadCounts, user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !hasHydratedRef.current) return;
     const key = `groupLastMessageTimes_${user.id}`;
     localStorage.setItem(key, JSON.stringify(groupLastMessageTimes));
   }, [groupLastMessageTimes, user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || !hasHydratedRef.current) return;
     const key = `conversationLastMessageTimes_${user.id}`;
     localStorage.setItem(key, JSON.stringify(conversationLastMessageTimes));
   }, [conversationLastMessageTimes, user]);
@@ -167,6 +199,9 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       // Update last message time for this conversation
       const conversationId = lastMessage.sender_id === user.id ? lastMessage.recipient_id : lastMessage.sender_id;
       const incomingTs = normalizeTimestamp(lastMessage.timestamp);
+      const prevConvTs = conversationLastMessageTimes[conversationId];
+      const isPrivateChatOpen =
+        chatState.isOpen && chatState.chatType === "private" && chatState.recipient?.id === lastMessage.sender_id;
       
       console.log('[useChatState] Updating conversation timestamp for:', conversationId, 'at', incomingTs);
       
@@ -183,32 +218,37 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
         console.log('[useChatState] Updating unread count for message from:', lastMessage.sender_id);
         
         setProcessedMessageIds((prev) => [...prev, messageId].slice(-1000));
-        
-        setUnreadCounts((prev) => {
-          const currentCount = prev.private[lastMessage.sender_id] || 0;
-          const nextCount = currentCount + 1;
-          console.log(`[useChatState] Incrementing unread count for ${lastMessage.sender_id}: ${currentCount} -> ${nextCount}`);
-          
-          const next = {
-            ...prev,
-            private: { 
-              ...prev.private, 
-              [lastMessage.sender_id]: nextCount 
-            },
-          };
-          
-          // Persist to localStorage
-          const key = `unreadCounts_${user.id}`;
-          localStorage.setItem(key, JSON.stringify(next));
-          
-          // Also update recent conversations to move this conversation to the top
-          setRecentConversations(prev => [
-            lastMessage.sender_id, 
-            ...prev.filter(id => id !== lastMessage.sender_id)
-          ]);
-          
-          return next;
-        });
+        // Gate increments: skip if chat is open, and only increment if incoming is newer than previous
+        const shouldIncrement = !isPrivateChatOpen && (!prevConvTs || new Date(incomingTs).getTime() > new Date(prevConvTs).getTime());
+        if (shouldIncrement) {
+          setUnreadCounts((prev) => {
+            const currentCount = prev.private[lastMessage.sender_id] || 0;
+            const nextCount = currentCount + 1;
+            console.log(`[useChatState] Incrementing unread count for ${lastMessage.sender_id}: ${currentCount} -> ${nextCount}`);
+            
+            const next = {
+              ...prev,
+              private: { 
+                ...prev.private, 
+                [lastMessage.sender_id]: nextCount 
+              },
+            };
+            
+            // Persist to localStorage
+            const key = `unreadCounts_${user.id}`;
+            localStorage.setItem(key, JSON.stringify(next));
+            
+            // Also update recent conversations to move this conversation to the top
+            setRecentConversations(prev => [
+              lastMessage.sender_id, 
+              ...prev.filter(id => id !== lastMessage.sender_id)
+            ]);
+            
+            return next;
+          });
+        } else {
+          console.log('[useChatState] Skipping unread increment (chat open or not newer).');
+        }
       } else {
         console.log('[useChatState] Skipping own message');
       }
@@ -224,6 +264,7 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
       const incomingTs = normalizeTimestamp(
         lastMessage.timestamp || lastMessage.created_at || lastMessage.sent_at || Date.now()
       );
+      const prevGroupTs = groupLastMessageTimes[gid];
       setGroupLastMessageTimes((prev) => {
         const prevTs = prev[gid];
         if (!prevTs || new Date(incomingTs).getTime() > new Date(prevTs).getTime()) {
@@ -238,7 +279,9 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
         if (lastMessage.sender_id !== user.id) {
           const isGroupChatOpen =
             chatState.isOpen && chatState.chatType === "group" && chatState.selectedGroupId === gid;
-          if (!isGroupChatOpen) {
+          // Gate increments: skip if group chat is open, and only increment if incoming newer than last known
+          const shouldIncrement = !isGroupChatOpen && (!prevGroupTs || new Date(incomingTs).getTime() > new Date(prevGroupTs).getTime());
+          if (shouldIncrement) {
             setUnreadCounts((prev) => {
               const next = {
                 ...prev,
@@ -248,6 +291,8 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
               localStorage.setItem(key, JSON.stringify(next));
               return next;
             });
+          } else {
+            console.log('[useChatState] Skipping group unread increment (chat open or not newer).');
           }
         }
       }

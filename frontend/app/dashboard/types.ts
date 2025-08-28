@@ -5,6 +5,8 @@ export interface NotificationItem {
   content?: string;
   related_id?: string;
   sender_id?: string;
+  sender_name?: string;
+  sender_avatar?: string;
   is_read?: boolean;
   created_at?: string;
 }
