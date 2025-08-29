@@ -6,43 +6,7 @@ import Link from 'next/link'
 import { ArrowLeft, Calendar, MapPin, Users, Plus, Clock } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
-
-interface Group {
-  id: string
-  name: string
-  is_member: boolean
-  is_creator: boolean
-}
-
-interface EventOption {
-  id: string
-  event_id: string
-  option_text: string
-  option_order: number
-  created_at: string
-}
-
-interface EventResponse {
-  id: string
-  event_id: string
-  user_id: string
-  option_id: string
-  created_at: string
-}
-
-interface Event {
-  id: string
-  group_id: string
-  title: string
-  description: string
-  event_date: string
-  created_by: string
-  created_at: string
-  options: EventOption[]
-  user_response?: EventResponse
-  response_counts: { [key: string]: number }
-  creator_name?: string
-}
+import type { Group, Event as GroupEvent, EventOption, EventResponse } from '../../../../types/group'
 
 export default function GroupEventsPage() {
   const params = useParams()
@@ -50,7 +14,7 @@ export default function GroupEventsPage() {
   const groupId = params.id as string
 
   const [group, setGroup] = useState<Group | null>(null)
-  const [events, setEvents] = useState<Event[]>([])
+  const [events, setEvents] = useState<GroupEvent[]>([])
   const [loading, setLoading] = useState(true)
   const [showCreateForm, setShowCreateForm] = useState(false)
   const [newEvent, setNewEvent] = useState({

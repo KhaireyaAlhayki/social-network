@@ -29,13 +29,32 @@ type Message = {
   recipient_id?: string;
 };
 
+// Determine a safe preview without exposing internal paths
+const getSafePreview = (content: any): string => {
+  if (!content) return '';
+  if (typeof content === 'object') {
+    // possible structured payloads
+    if (content.type === 'gif') return 'sent GIF';
+    if (content.type === 'image') return 'sent image';
+    return getDisplayContent(content);
+  }
+  const c = String(content);
+  const lower = c.toLowerCase();
+  const looksLikePath = lower.startsWith('/static/') || lower.startsWith('http://') || lower.startsWith('https://');
+  const ext = lower.split('?')[0].split('#')[0].split('.').pop() || '';
+  const imageExts = ['png','jpg','jpeg','gif','webp','bmp','svg','heic','heif'];
+  if (looksLikePath && imageExts.includes(ext)) {
+    return ext === 'gif' ? 'sent GIF' : 'sent image';
+  }
+  // Fallback to trimmed text preview
+  return c.length > 40 ? `${c.substring(0, 40)}...` : c;
+};
+
 const showMessageNotification = (message: Message) => {
   if (!message.sender_id || !message.content) return;
   
   const senderName = message.sender_name || 'Someone';
-  const preview = message.content.length > 40 
-    ? `${message.content.substring(0, 40)}...` 
-    : message.content;
+  const preview = getSafePreview(message.content);
 
   toast(
     <div className="flex items-center gap-3">
@@ -54,7 +73,7 @@ const showMessageNotification = (message: Message) => {
       )}
       <div>
         <div className="font-medium text-gray-900">New Message</div>
-        <div className="text-sm text-gray-700">{preview}</div>
+        <div className="text-sm text-gray-700">{senderName}: {preview}</div>
       </div>
     </div>,
     { duration: 4000, id: `message-${message.sender_id}-${Date.now()}` }
@@ -157,9 +176,7 @@ const showGroupMessageNotification = (message: Message) => {
   
   const senderName = message.sender_name || 'Someone';
   const groupName = message.group_name || 'Group';
-  const preview = message.content.length > 40 
-    ? `${message.content.substring(0, 40)}...` 
-    : message.content;
+  const preview = getSafePreview(message.content);
 
   toast(
     <div className="flex items-center gap-3">

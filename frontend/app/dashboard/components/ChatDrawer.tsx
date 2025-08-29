@@ -131,7 +131,7 @@ export default function ChatDrawer({
 
       <div className="flex-1 overflow-hidden flex">
         {chatState.showUserList && (
-          <div className="w-full md:w-1/3 border-r border-neutral-200/50">
+          <div className="w-full md:w-2/5 border-r border-neutral-200/50">
             {chatState.chatType === "private" ? (
               <div className="p-4">
                 <h4 className="font-medium text-neutral-900 mb-4 text-sm flex items-center gap-2">
@@ -255,7 +255,7 @@ export default function ChatDrawer({
           </div>
         )}
 
-        <div className={`${chatState.showUserList ? "hidden md:block md:w-2/3" : "w-full"}`}>
+        <div className={`${chatState.showUserList ? "hidden md:block md:w-3/5" : "w-full"}`}>
           {chatState.recipient && user ? (
             <Chat
               currentUser={{ id: user.id, name: `${user.first_name} ${user.last_name}`, avatar: getAvatarUrl(user.avatar_path) }}

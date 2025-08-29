@@ -2,23 +2,7 @@
 import React from "react";
 import Link from "next/link";
 import { User as LucideUser } from "lucide-react";
-
-interface Post {
-  id: string;
-  user_id: string;
-  group_id?: string;
-  content: string;
-  image_path?: string;
-  created_at: string;
-  updated_at: string;
-  user?: {
-    id: string;
-    first_name: string;
-    last_name: string;
-    avatar_path?: string;
-  };
-  comment_count: number;
-}
+import type { Post } from "../../../../types/group";
 
 export default function PostsFeed({ posts, loading, groupId }: { posts: Post[]; loading: boolean; groupId: string; }) {
   if (loading) {

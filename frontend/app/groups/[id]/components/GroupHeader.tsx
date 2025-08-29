@@ -2,19 +2,7 @@
 import React from "react";
 import Link from "next/link";
 import { Users, MessageCircle, UserPlus, UserMinus, Clock, Image } from "lucide-react";
-
-interface Group {
-  id: string;
-  name: string;
-  description: string;
-  creator_id: string;
-  avatar_path?: string;
-  created_at: string;
-  member_count?: number;
-  is_member?: boolean;
-  is_creator?: boolean;
-  has_pending_request?: boolean;
-}
+import type { Group } from "../../../../types/group";
 
 export default function GroupHeader({
   group,

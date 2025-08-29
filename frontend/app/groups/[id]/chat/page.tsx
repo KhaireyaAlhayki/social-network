@@ -1,19 +1,13 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Send, Users, Smile, Image, Paperclip } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import { useWebSocket } from '@/lib/useWebSocket'
-
-interface Group {
-  id: string
-  name: string
-  description: string
-  is_member: boolean
-}
+import type { Group } from '../../../../types/group'
 
 interface Message {
   id: string
@@ -37,6 +31,7 @@ interface User {
 export default function GroupChatPage() {
   const params = useParams()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const groupId = params.id as string
   const { send, lastMessage, isConnected } = useWebSocket()
 
@@ -61,11 +56,10 @@ export default function GroupChatPage() {
       fetchMessages()
       fetchCurrentUser()
     }
-    // Check if accessed from dashboard via URL parameter
-    const urlParams = new URLSearchParams(window.location.search)
-    const fromDashboard = urlParams.get('from') === 'dashboard'
+    // Check if accessed from dashboard via URL parameter (SSR-friendly)
+    const fromDashboard = searchParams.get('from') === 'dashboard'
     setIsInIframe(fromDashboard)
-  }, [groupId])
+  }, [groupId, searchParams])
 
   // Handle incoming WebSocket messages for group chat
   useEffect(() => {

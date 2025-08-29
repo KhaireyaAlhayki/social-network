@@ -19,6 +19,13 @@ export interface Group {
   is_member?: boolean;
   is_creator?: boolean;
   has_pending_request?: boolean;
+  // Some list views include the creator object
+  creator?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    avatar_path?: string | null;
+  };
 }
 
 export interface Member {
@@ -26,11 +33,11 @@ export interface Member {
   user_id: string;
   status: string;
   created_at: string;
-  user: {
+  user?: {
     id: string;
     first_name: string;
     last_name: string;
-    avatar_path: string;
+    avatar_path?: string | null;
   };
 }
 
@@ -92,4 +99,40 @@ export interface Post {
     avatar_path?: string;
   };
   comment_count: number;
+}
+
+// Invitations shared type
+export interface GroupInvitation {
+  id: string;
+  group_id: string;
+  inviter_id: string;
+  invitee_id: string;
+  status: string;
+  created_at: string;
+  group?: {
+    id: string;
+    name: string;
+    description: string;
+    creator_id: string;
+  };
+  inviter?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    avatar_path?: string;
+  };
+  // optional typing used in UI for 'sent' list
+  invitee?: {
+    id: string;
+    first_name: string;
+    last_name: string;
+    avatar_path?: string;
+  };
+}
+
+// UI props for group-related components
+export interface GroupSearchProps {
+  groups: Group[];
+  onFilteredGroupsChange: (filteredGroups: Group[]) => void;
+  placeholder?: string;
 }

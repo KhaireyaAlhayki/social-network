@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useSearchParams, useRouter } from 'next/navigation'
  
 import GroupSearch from '../../components/GroupSearch'
 import GroupsTabs from './components/GroupsTabs'
@@ -19,6 +19,8 @@ interface GroupsPageProps {
 
 export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const router = useRouter();
   const {
     groups,
     receivedInvitations,
@@ -45,7 +47,7 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
     if (onGroupSelect) {
       onGroupSelect(groupId)
     } else {
-      window.location.href = `/groups/${groupId}`
+      router.push(`/groups/${groupId}`)
     }
   }
 
@@ -53,7 +55,7 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
     if (onGroupSelect) {
       onGroupSelect(groupId)
     } else {
-      window.location.href = `/groups/${groupId}/chat`
+      router.push(`/groups/${groupId}/chat`)
     }
   }
 
@@ -61,11 +63,24 @@ export default function GroupsPage({ onGroupSelect }: GroupsPageProps) {
     if (onGroupSelect) {
       onGroupSelect(groupId)
     } else {
-      window.location.href = `/groups/${groupId}/events`
+      router.push(`/groups/${groupId}/events`)
     }
   }
 
   // data fetching and websocket logic moved into useGroupsPage hook
+
+  // Read desired tab state from URL (e.g., ?active=invitations&invTab=received)
+  useEffect(() => {
+    const active = searchParams.get('active');
+    const inv = searchParams.get('invTab');
+    if (active === 'invitations') {
+      if (activeTab !== 'invitations') setActiveTab('invitations');
+      if (inv === 'received' || inv === 'sent') {
+        if (invitationTab !== (inv as 'received' | 'sent')) setInvitationTab(inv as 'received' | 'sent');
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchParams])
 
   if (loading) {
     return (

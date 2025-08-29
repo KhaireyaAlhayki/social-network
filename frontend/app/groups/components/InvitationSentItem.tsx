@@ -5,11 +5,23 @@ import type { GroupInvitation } from "../types";
 
 export default function InvitationSentItem({
   invitation,
+  onPreview,
 }: {
   invitation: GroupInvitation;
+  onPreview?: () => void;
 }) {
   return (
-    <div className="bg-gray-50 border border-gray-200 rounded-lg p-4">
+    <div
+      className="bg-gray-50 border border-gray-200 rounded-lg p-4 cursor-pointer hover:bg-gray-50/70 transition-colors"
+      onClick={onPreview}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          onPreview?.();
+        }
+      }}
+    >
       <div className="flex items-center justify-between">
         <div className="flex-1">
           <div className="flex items-center gap-3">
@@ -29,7 +41,6 @@ export default function InvitationSentItem({
                   </>
                 )}
               </p>
-              <p className="text-sm text-gray-600 mt-1">{invitation.group?.description}</p>
               <div className="flex items-center gap-2 mt-2">
                 <span className={`text-xs px-2 py-1 rounded-full ${
                   invitation.status === "pending"

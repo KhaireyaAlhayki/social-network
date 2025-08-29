@@ -181,8 +181,8 @@ export default function CreateGroupPage() {
         toast.success('Group created successfully!')
       }
       
-      // Navigate to group detail page in dashboard context
-      window.location.href = `/dashboard?view=group&id=${groupId}`
+      // Navigate to group detail page in dashboard context (SPA navigation)
+      router.push(`/dashboard?view=group&id=${groupId}`)
     } catch (error: any) {
       console.error('Error creating group:', error)
       const errorMessage = error.response?.data?.error || 'Failed to create group'
@@ -389,11 +389,11 @@ export default function CreateGroupPage() {
                         <Users className="w-6 h-6 text-blue-600" />
                       )}
                     </div>
-                    <div className="flex-1">
-                      <h4 className="font-semibold text-gray-900">
+                    <div className="flex-1 min-w-0">
+                      <h4 className="font-semibold text-gray-900 break-words">
                         {formData.name || 'Group Name'}
                       </h4>
-                      <p className="text-gray-600 text-sm mt-1">
+                      <p className="text-gray-600 text-sm mt-1 break-words">
                         {formData.description || 'Group description will appear here...'}
                       </p>
                       <div className="flex items-center text-sm text-gray-500 mt-2">

@@ -1,6 +1,7 @@
 "use client";
 import React from "react";
 import { Calendar, Lock, MessageCircle, Users } from "lucide-react";
+import { useRouter } from "next/navigation";
 
 export default function Sidebar({
   isMember,
@@ -13,6 +14,7 @@ export default function Sidebar({
   onOpenGroupChat?: (groupId: string) => void;
   onSetActiveTab: (tab: 'posts' | 'members' | 'events') => void;
 }) {
+  const router = useRouter();
   return (
     <div className="space-y-6">
       <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
@@ -25,7 +27,7 @@ export default function Sidebar({
                   if (onOpenGroupChat) {
                     onOpenGroupChat(groupId);
                   } else {
-                    window.location.href = `/groups/${groupId}/chat`;
+                    router.push(`/groups/${groupId}/chat`);
                   }
                 }}
                 className="flex items-center gap-3 p-3 text-gray-700 hover:bg-gray-50 rounded-lg transition-colors w-full text-left"

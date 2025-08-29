@@ -2,30 +2,7 @@
 
 import { useState } from 'react'
 import { Search, X } from 'lucide-react'
-
-interface Group {
-  id: string
-  name: string
-  description: string
-  creator_id: string
-  avatar_path?: string
-  created_at: string
-  member_count?: number
-  is_member?: boolean
-  has_pending_request?: boolean
-  creator?: {
-    id: string
-    first_name: string
-    last_name: string
-    avatar_path?: string
-  }
-}
-
-interface GroupSearchProps {
-  groups: Group[]
-  onFilteredGroupsChange: (filteredGroups: Group[]) => void
-  placeholder?: string
-}
+import type { Group, GroupSearchProps } from '../types/group'
 
 export default function GroupSearch({ groups, onFilteredGroupsChange, placeholder = "Search groups..." }: GroupSearchProps) {
   const [searchQuery, setSearchQuery] = useState('')

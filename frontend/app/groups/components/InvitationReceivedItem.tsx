@@ -7,13 +7,25 @@ export default function InvitationReceivedItem({
   invitation,
   onAccept,
   onReject,
+  onPreview,
 }: {
   invitation: GroupInvitation;
   onAccept: (invitationId: string) => void;
   onReject: (invitationId: string) => void;
+  onPreview?: () => void;
 }) {
   return (
-    <div className="bg-blue-50 border border-blue-200 rounded-lg p-4">
+    <div
+      className="bg-blue-50 border border-blue-200 rounded-lg p-4 cursor-pointer hover:bg-blue-50/70 transition-colors"
+      onClick={onPreview}
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          onPreview?.();
+        }
+      }}
+    >
       <div className="flex items-center justify-between">
         <div className="flex-1">
           <div className="flex items-center gap-3">
@@ -26,7 +38,6 @@ export default function InvitationReceivedItem({
                 {" "}{invitation.invitee_id === invitation.group?.creator_id ? "requested to join" : "invited you to join"}{" "}
                 <span className="font-semibold">{invitation.group?.name}</span>
               </p>
-              <p className="text-sm text-gray-600 mt-1">{invitation.group?.description}</p>
               <div className="flex items-center gap-2 mt-2">
                 <span className={`text-xs px-2 py-1 rounded-full ${
                   invitation.status === "pending"
@@ -47,13 +58,13 @@ export default function InvitationReceivedItem({
         {invitation.status === "pending" && (
           <div className="flex items-center gap-2 ml-4">
             <button
-              onClick={() => onAccept(invitation.id)}
+              onClick={(e) => { e.stopPropagation(); onAccept(invitation.id); }}
               className="bg-green-600 text-white px-4 py-2 rounded-md text-sm hover:bg-green-700 transition-colors"
             >
               Accept
             </button>
             <button
-              onClick={() => onReject(invitation.id)}
+              onClick={(e) => { e.stopPropagation(); onReject(invitation.id); }}
               className="bg-red-600 text-white px-4 py-2 rounded-md text-sm hover:bg-red-700 transition-colors"
             >
               Reject

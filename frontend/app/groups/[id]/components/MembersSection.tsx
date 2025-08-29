@@ -1,18 +1,6 @@
 "use client";
 import React from "react";
-
-interface MemberUser {
-  id: string;
-  first_name: string;
-  last_name: string;
-  avatar_path?: string | null;
-}
-interface Member {
-  id: string;
-  user_id: string;
-  created_at: string;
-  user?: MemberUser | null;
-}
+import type { Member } from "../../../../types/group";
 
 export default function MembersSection({
   members,

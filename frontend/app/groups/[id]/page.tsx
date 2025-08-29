@@ -1,8 +1,8 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Lock } from 'lucide-react'
+import { Lock, ArrowLeft } from 'lucide-react'
 import axios from 'axios'
 import toast from 'react-hot-toast'
 import UserProfilePage from '../../dashboard/UserProfilePage'
@@ -45,6 +45,7 @@ export default function GroupDetailPage({
 }) {
   const params = useParams()
   const router = useRouter()
+  const searchParams = useSearchParams()
   const groupId = propGroupId || (params.id as string)
   const [group, setGroup] = useState<Group | null>(null)
   const [members, setMembers] = useState<Member[]>([])
@@ -388,6 +389,32 @@ export default function GroupDetailPage({
   return (
     <div className="min-h-screen bg-gray-50">
       <div className="max-w-6xl mx-auto px-4 py-8">
+        {/* Breadcrumb-style Back chip (clean URL) */}
+        {(() => {
+          let stored: { active?: string; invTab?: 'received' | 'sent' } | null = null
+          try {
+            const raw = sessionStorage.getItem('groups_return')
+            if (raw) stored = JSON.parse(raw)
+          } catch {}
+          if (!stored || stored.active !== 'invitations') return null
+          const label = stored.invTab === 'received' ? 'Back to Received Invitations' : stored.invTab === 'sent' ? 'Back to Sent Invitations' : 'Back to Group Invitations'
+          const href = `/groups?active=invitations${stored.invTab ? `&invTab=${stored.invTab}` : ''}`
+          return (
+            <div className="mb-4">
+              <button
+                onClick={() => {
+                  try { sessionStorage.removeItem('groups_return') } catch {}
+                  // Prefer pushing the exact tab for deterministic UX
+                  router.push(href)
+                }}
+                className="inline-flex items-center gap-1 text-sm rounded-full border border-gray-300 px-3 py-1.5 text-blue-700 hover:bg-blue-50"
+              >
+                <ArrowLeft className="w-4 h-4" />
+                {label}
+              </button>
+            </div>
+          )
+        })()}
         {/* Header */}
         <GroupHeader
           group={group}
