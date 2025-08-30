@@ -31,6 +31,8 @@ export function useNotifications({
   const notificationDropdownRef = useRef<HTMLDivElement>(null);
   // Deduplication for WS-driven notifications
   const [processedNotificationIds, setProcessedNotificationIds] = useState<string[]>([]);
+  // Mirror of processedNotificationIds to use inside effects without re-triggering
+  const processedIdsRef = useRef<string[]>([]);
   // Deduplication for follower-related notifications (type + sender)
   const processedKeysRef = useRef<Set<string>>(new Set());
 
@@ -38,14 +40,28 @@ export function useNotifications({
   const dedupe = useCallback((list: any[]): NotificationItem[] => {
     const seen = new Set<string>();
     const result: NotificationItem[] = [];
+    const getKey = (n: any) => {
+      if (!n) return '';
+      // For group events, don't dedupe purely by related_id (group_id). Each event should be distinct.
+      if (n.type === 'group_event') {
+        // Prefer server/explicit id; otherwise fall back to content or created_at to keep uniqueness per event.
+        return `${n.type}:${n.id || n.content || (n.related_id ? `${n.related_id}:${n.created_at || ''}` : '')}`;
+      }
+      // Default behavior for other types (collapsing duplicates by source user/group when appropriate)
+      return `${n.type}:${n.related_id || n.sender_id || n.content || n.id}`;
+    };
     for (const n of list || []) {
-      const key = `${n.type}:${n.related_id || n.sender_id || n.content || n.id}`;
+      const key = getKey(n);
       if (seen.has(key)) continue;
       seen.add(key);
       result.push(n);
     }
     return result;
   }, []);
+
+  // Simple UUID v4 format check (accepts lowercase/uppercase)
+  const isUUID = (id?: string) =>
+    !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
 
   const fetchNotifications = useCallback(async () => {
     try {
@@ -77,63 +93,71 @@ export function useNotifications({
   }, []);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
+    // Find the clicked notification in current state
+    const clientNotif = notifications.find(n => n.id === notificationId);
+    if (!clientNotif) return false;
+
+    // If already read, skip
+    if (clientNotif.is_read) return true;
+
+    // Optimistic UI update
+    setNotifications(prev => prev.map(n => (n.id === notificationId ? { ...n, is_read: true } : n)));
+    setUnreadNotificationCount(prev => Math.max(0, prev - 1));
+
+    // Determine the server-side notification id (UUID). If the id looks synthetic, try to resolve.
+    let targetId = clientNotif.id;
+    let attemptedServerWrite = false;
+
     try {
-      // First, check if the notification is already marked as read
-      const notification = notifications.find(n => n.id === notificationId);
-      if (!notification) return false;
-      
-      // If already read, no need to do anything
-      if (notification.is_read) return true;
-      
-      // Create a copy of the current notifications to avoid state mutation issues
-      const currentNotifications = [...notifications];
-      
-      // Optimistically update the UI
-      setNotifications(prev => 
-        prev.map(n => 
-          n.id === notificationId ? { ...n, is_read: true } : n
-        )
-      );
-      
-      // Update unread count optimistically
-      setUnreadNotificationCount(prev => Math.max(0, prev - 1));
-      
-      try {
-        // Make the API call to mark as read
-        const response = await api.put(`/api/notifications/${notificationId}/read`);
-        
-        // Force a refresh of notifications to ensure consistency with the backend
-        await fetchNotifications();
-        
-        // If the backend returns the updated notification, use it to update the state
-        if (response.data) {
-          setNotifications(prev => 
-            prev.map(n => 
-              n.id === notificationId ? { ...n, ...response.data, is_read: true } : n
-            )
-          );
+      if (!isUUID(targetId)) {
+        // Fetch latest notifications to find the real DB row
+        const resp = await api.get('/api/notifications');
+        const serverList: NotificationItem[] = resp.data || [];
+
+        // Matching strategy: prefer unread items for the same type + related_id or sender
+        const preferUnread = serverList.find(n =>
+          !n.is_read &&
+          n.type === clientNotif.type &&
+          (
+            (!!n.related_id && !!clientNotif.related_id && String(n.related_id) === String(clientNotif.related_id)) ||
+            (!!clientNotif.sender_id && String(n.related_id || '') === String(clientNotif.sender_id))
+          )
+        );
+
+        // Fallback: match by type + exact content/title when available
+        const fallback = serverList.find(n =>
+          n.type === clientNotif.type && (
+            (!!clientNotif.content && !!n.content && n.content === clientNotif.content) ||
+            (!!clientNotif.title && !!n.title && n.title === clientNotif.title)
+          )
+        );
+
+        const match = preferUnread || fallback;
+        if (match && isUUID(match.id)) {
+          targetId = match.id;
         }
-        
-        // Force a refresh of notifications to ensure consistency
-        await fetchNotifications();
-        return true;
-      } catch (error) {
-        console.error('Error in mark as read API call:', error);
-        throw error; // Re-throw to be caught by the outer catch
       }
+
+      if (isUUID(targetId)) {
+        attemptedServerWrite = true;
+        await api.put(`/api/notifications/${targetId}/read`);
+        // Single refresh to align with backend
+        await fetchNotifications();
+      }
+
+      return true;
     } catch (error) {
       console.error('Error marking notification as read:', error);
-      // Revert optimistic update on error
-      setNotifications(prev => 
-        prev.map(n => 
-          n.id === notificationId ? { ...n, is_read: false } : n
-        )
-      );
-      // Recalculate unread count from current state
-      setUnreadNotificationCount(notifications.filter(n => !n.is_read).length);
-      return false;
+      // Only revert if we actually attempted a server write with a valid UUID and it failed.
+      if (attemptedServerWrite) {
+        setNotifications(prev => prev.map(n => (n.id === notificationId ? { ...n, is_read: false } : n)));
+        setUnreadNotificationCount(notifications.filter(n => !n.is_read).length);
+        return false;
+      }
+      // If we didn't attempt server write (synthetic-only), keep optimistic state.
+      return true;
     }
-  }, []);
+  }, [notifications, fetchNotifications]);
 
   const markAllNotificationsAsRead = useCallback(async () => {
     try {
@@ -452,8 +476,12 @@ export function useNotifications({
         const senderName = lastMessage.sender_name || 'Someone';
         if (!senderId) return;
         const key = `follow_request:${senderId}`;
-        if (!processedNotificationIds.includes(key)) {
-          setProcessedNotificationIds(prev => [...prev, key].slice(-1000));
+        if (!processedIdsRef.current.includes(key)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, key].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           // Toast with avatar (no JSX in .ts file)
           toast.custom((t) => React.createElement(
             'div',
@@ -499,8 +527,12 @@ export function useNotifications({
         const senderName = lastMessage.sender_name || 'Someone';
         if (!senderId) return;
         const key = `new_follower:${senderId}`;
-        if (!processedNotificationIds.includes(key)) {
-          setProcessedNotificationIds(prev => [...prev, key].slice(-1000));
+        if (!processedIdsRef.current.includes(key)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, key].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           // Toast with avatar (no JSX in .ts file)
           toast.custom((t) => React.createElement(
             'div',
@@ -556,19 +588,28 @@ export function useNotifications({
 
         // Clear dedupe keys so a new follow from the same user will notify again
         const key = `${nType}:${senderId}`;
-        setProcessedNotificationIds(prev => prev.filter(k => k !== key));
+        setProcessedNotificationIds(prev => {
+          const next = prev.filter(k => k !== key);
+          processedIdsRef.current = next;
+          return next;
+        });
         processedKeysRef.current.delete(key);
         return;
       }
 
       if (lastMessage.type === 'group_event' && lastMessage.data) {
+        const uniqueSuffix = lastMessage.timestamp || Date.now();
         const eventKey = lastMessage.data.event_id
-          || `${lastMessage.data.group_id}:${lastMessage.data.name || lastMessage.data.title || lastMessage.data.message}`;
-        if (!processedNotificationIds.includes(eventKey)) {
-          setProcessedNotificationIds(prev => [...prev, eventKey].slice(-1000));
+          || `${lastMessage.data.group_id}:${lastMessage.data.name || lastMessage.data.title || lastMessage.data.message}:${uniqueSuffix}`;
+        if (!processedIdsRef.current.includes(eventKey)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, eventKey].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `group-event-${eventKey}` });
           const newNotification: NotificationItem = {
-            id: String(eventKey),
+            id: `group_event-${String(eventKey)}`,
             type: 'group_event',
             title: 'New Group Event',
             content: lastMessage.data.message,
@@ -581,8 +622,12 @@ export function useNotifications({
         }
       } else if (lastMessage.type === 'join_request') {
         const notificationId = lastMessage.data.group_id + '-request-' + lastMessage.timestamp;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+        if (!processedIdsRef.current.includes(notificationId)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, notificationId].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           // Toast similar to chat message positioning
           const inviterMsg = `${lastMessage.data.requester} requested to join ${lastMessage.data.group_name}`;
           toast.success(inviterMsg, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
@@ -603,8 +648,12 @@ export function useNotifications({
         const inviter = lastMessage.data?.inviter || lastMessage.sender_name || 'Someone';
         const groupName = lastMessage.data?.group_name || 'a group';
         const notificationId = `${groupId}-invite-${lastMessage.timestamp}`;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+        if (!processedIdsRef.current.includes(notificationId)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, notificationId].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           // Toast at top-right like chat message toasts
           toast.success(`${inviter} invited you to join ${groupName}`, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           const newNotification: NotificationItem = {
@@ -621,8 +670,12 @@ export function useNotifications({
         }
       } else if (lastMessage.type === 'join_request_accepted') {
         const notificationId = lastMessage.data.group_id + '-accepted-' + lastMessage.timestamp;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+        if (!processedIdsRef.current.includes(notificationId)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, notificationId].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           setNotifications(prev => {
             let updated = false;
@@ -645,15 +698,17 @@ export function useNotifications({
             } as any;
             return [newNotification, ...prev];
           });
-          // increment unread only if we added a new one
-          if (!processedNotificationIds.includes(notificationId)) {
-            setUnreadNotificationCount(prev => prev + 1);
-          }
+          // increment unread only if we added a new one (we did)
+          setUnreadNotificationCount(prev => prev + 1);
         }
       } else if (lastMessage.type === 'join_request_rejected') {
         const notificationId = lastMessage.data.group_id + '-rejected-' + lastMessage.timestamp;
-        if (!processedNotificationIds.includes(notificationId)) {
-          setProcessedNotificationIds(prev => [...prev, notificationId].slice(-1000));
+        if (!processedIdsRef.current.includes(notificationId)) {
+          setProcessedNotificationIds(prev => {
+            const next = [...prev, notificationId].slice(-1000);
+            processedIdsRef.current = next;
+            return next;
+          });
           toast.success(lastMessage.data.message, { duration: 5000, position: 'top-right', id: `toast-${notificationId}` });
           setNotifications(prev => {
             let updated = false;
@@ -695,7 +750,7 @@ export function useNotifications({
     } catch (err) {
       console.error('Error processing WS notification:', err);
     }
-  }, [lastMessage, user, notifications, processedNotificationIds]);
+  }, [lastMessage, user]);
 
   // Handle group invite response notifications
   useEffect(() => {
