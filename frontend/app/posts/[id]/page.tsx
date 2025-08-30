@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import BackButton from '../components/BackButton';
 import PostHeader from '../components/PostHeader';
 import CommentsList from '../components/CommentsList';
@@ -11,7 +11,6 @@ export default function PostPage({ params }: { params: { id: string } }) {
   const postId = params.id;
   const searchParams = useSearchParams();
   const groupId = searchParams.get('groupId');
-  const router = useRouter();
 
   const {
     state: { post, comments, loading, user, commentContent, commentImage, submitting },

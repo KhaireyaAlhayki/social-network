@@ -28,7 +28,7 @@ export function usePostDetail(postId: string, groupId: string | null) {
     fetchPost();
     fetchUser();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [postId]);
+  }, [postId, groupId]);
 
   const fetchUser = async () => {
     try {
@@ -42,53 +42,24 @@ export function usePostDetail(postId: string, groupId: string | null) {
   const fetchPost = async () => {
     setLoading(true);
     try {
-      // Attempt regular post first
-      const res = await api.get(`/api/posts/${postId}`, { withCredentials: true });
-      setPost(res.data);
-      setComments(res.data.comments || []);
-    } catch {
-      // If not found, try group paths
       if (groupId) {
-        try {
-          const groupPostsRes = await api.get(`/api/groups/${groupId}/posts`, { withCredentials: true });
-          const groupPosts = groupPostsRes.data || [];
-          const foundPost = groupPosts.find((p: any) => p.id === postId);
-          if (foundPost) {
-            foundPost.isGroupPost = true;
-            foundPost.groupId = groupId;
-            setPost(foundPost);
-            setComments(foundPost.comments || []);
-          } else {
-            setPost(null);
-          }
-        } catch {
-          setPost(null);
+        const groupPostsRes = await api.get(`/api/groups/${groupId}/posts`, { withCredentials: true });
+        const groupPosts = groupPostsRes.data || [];
+        const foundPost = groupPosts.find((p: any) => p.id === postId) || null;
+        if (foundPost) {
+          foundPost.isGroupPost = true;
+          foundPost.groupId = groupId;
         }
+        setPost(foundPost);
+        setComments(foundPost?.comments || []);
       } else {
-        try {
-          const groupsRes = await api.get('/api/groups', { withCredentials: true });
-          const groups = groupsRes.data || [];
-          let foundPost: any | null = null;
-          for (const group of groups) {
-            try {
-              const groupPostsRes = await api.get(`/api/groups/${group.id}/posts`, { withCredentials: true });
-              const groupPosts = groupPostsRes.data || [];
-              foundPost = groupPosts.find((p: any) => p.id === postId);
-              if (foundPost) {
-                foundPost.group = group;
-                foundPost.isGroupPost = true;
-                foundPost.groupId = group.id;
-                break;
-              }
-            } catch {
-              continue;
-            }
-          }
-          setPost(foundPost);
-        } catch {
-          setPost(null);
-        }
+        const res = await api.get(`/api/posts/${postId}`, { withCredentials: true });
+        setPost(res.data);
+        setComments(res.data?.comments || []);
       }
+    } catch (err) {
+      setPost(null);
+      setComments([]);
     } finally {
       setLoading(false);
     }
