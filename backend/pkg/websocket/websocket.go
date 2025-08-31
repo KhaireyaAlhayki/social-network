@@ -13,6 +13,15 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+const (
+	// Time allowed to write a message to the peer.
+	writeWait = 10 * time.Second
+	// Time allowed to read the next pong message from the peer.
+	pongWait = 60 * time.Second
+	// Send pings to peer with this period. Must be less than pongWait.
+	pingPeriod = 54 * time.Second
+)
+
 type Client struct {
 	ID     string
 	UserID string
@@ -65,6 +74,7 @@ type Notification struct {
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
+	EnableCompression: true,
 	CheckOrigin: func(r *http.Request) bool {
 		return true // Allow all origins for development
 	},
@@ -148,7 +158,7 @@ func (h *Hub) Run() {
 				h.mu.RUnlock()
 
 			case "group_message":
-				// 🔐 Group message - check membership
+				// Group message - check membership
 				isMember, err := h.GroupRepo.IsMember(msg.GroupID, msg.SenderID)
 				if err != nil || !isMember {
 					log.Printf("Unauthorized group message by %s to group %s", msg.SenderID, msg.GroupID)
@@ -312,6 +322,12 @@ func (c *Client) readPump() {
 		log.Printf("WebSocket connection closed for user: %s", c.UserID)
 	}()
 
+	// Set initial read deadline and extend it on each pong.
+	_ = c.Conn.SetReadDeadline(time.Now().Add(pongWait))
+	c.Conn.SetPongHandler(func(string) error {
+		return c.Conn.SetReadDeadline(time.Now().Add(pongWait))
+	})
+
 	for {
 		_, message, err := c.Conn.ReadMessage()
 		if err != nil {
@@ -358,18 +374,39 @@ func (c *Client) writePump() {
 		log.Printf("WebSocket writePump closed for user: %s", c.UserID)
 	}()
 
-	for message := range c.Send {
-		c.mu.Lock()
-		err := c.Conn.WriteMessage(websocket.TextMessage, message)
-		c.mu.Unlock()
+	ticker := time.NewTicker(pingPeriod)
+	defer ticker.Stop()
 
-		if err != nil {
-			log.Printf("Error writing message: %v", err)
-			return
+	for {
+		select {
+		case message, ok := <-c.Send:
+			c.mu.Lock()
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if !ok {
+				// The hub closed the channel.
+				_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
+				c.mu.Unlock()
+				return
+			}
+			err := c.Conn.WriteMessage(websocket.TextMessage, message)
+			c.mu.Unlock()
+			if err != nil {
+				log.Printf("Error writing message: %v", err)
+				return
+			}
+			log.Printf("Sent message to user %s: %s", c.UserID, string(message))
+
+		case <-ticker.C:
+			// Send periodic ping to keep the connection alive and detect dead peers
+			c.mu.Lock()
+			_ = c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
+			if err := c.Conn.WriteMessage(websocket.PingMessage, nil); err != nil {
+				c.mu.Unlock()
+				return
+			}
+			c.mu.Unlock()
 		}
-		log.Printf("Sent message to user %s: %s", c.UserID, string(message))
 	}
-	c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 }
 
 func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request, userID string) {

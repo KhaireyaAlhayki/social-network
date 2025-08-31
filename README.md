@@ -84,9 +84,11 @@ social-network/
 1. Clone the repository
 2. Run the application:
    ```bash
-   docker-compose up --build
+   docker-compose up -d --build
    ```
 3. Access the application at `http://localhost:3000`
+   - Backend is exposed on `http://localhost:8081`
+   - WebSocket endpoint: `ws://localhost:8081/ws`
 
 ### Manual Setup
 
@@ -149,10 +151,33 @@ The application uses SQLite with automatic migrations. The database will be crea
 - WebSocket handling is in `backend/pkg/websocket/`
 
 ### Frontend Development
-- Built with Next.js
-- Components are in `frontend/components/`
-- Pages are in `frontend/pages/`
-- Styles are in `frontend/styles/`
+- Built with Next.js App Router (`frontend/app/`)
+- Components in `frontend/components/`
+- Global styles in `frontend/app/globals.css`
+- Providers in `frontend/providers.tsx`
+
+#### Routing and API/static rewrites
+- `frontend/next.config.js` rewrites:
+  - `/api/:path*` -> `${BACKEND_ORIGIN}/api/:path*`
+  - `/static/:path*` -> `${BACKEND_ORIGIN}/static/:path*`
+- In Docker, `BACKEND_ORIGIN` is set to `http://backend:8080`, so browser calls to `/api/...` from port 3000 hit the backend container.
+
+#### Axios and sessions
+- `frontend/lib/axios.ts` uses `baseURL: ''` and `withCredentials: true` to send cookies on same-site requests like `/api/...`.
+- Backend CORS allows origin `http://localhost:3000` with credentials to support session auth.
+
+#### WebSocket configuration
+- WS URL resolution (see `frontend/lib/useWebSocket.tsx`):
+  1) `NEXT_PUBLIC_WS_URL` (e.g., `ws://localhost:8081/ws`) if set
+  2) Else derive from `NEXT_PUBLIC_API_URL` (http -> ws, https -> wss) + `/ws`
+  3) Else default to `http://localhost:8080`
+- In Docker (`docker-compose.yml`) we set:
+  - `NEXT_PUBLIC_API_URL=http://localhost:8081`
+  - `NEXT_PUBLIC_WS_URL=ws://localhost:8081/ws`
+
+#### Local (non-Docker) development tips
+- Start backend on `:8080`, start frontend with `npm run dev` on `:3000`.
+- If backend runs on a different port, set `NEXT_PUBLIC_API_URL` and optionally `NEXT_PUBLIC_WS_URL` in your environment before starting the frontend.
 
 ## Testing
 

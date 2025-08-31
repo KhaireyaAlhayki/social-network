@@ -14,13 +14,12 @@ const nextConfig = {
         source: '/api/:path*',
         destination: `${backendOrigin}/api/:path*`,
       },
-      // Optionally, add this if you want static files from backend
-      // {
-      //   source: '/static/:path*',
-      //   destination: `${backendOrigin}/static/:path*`,
-      // },
+      {
+        source: '/static/:path*',
+        destination: `${backendOrigin}/static/:path*`,
+      },
     ];
   },
 };
 
-module.exports = nextConfig; 
+module.exports = nextConfig;

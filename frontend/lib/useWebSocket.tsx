@@ -39,14 +39,17 @@ export const WebSocketProvider = ({ children }: { children: React.ReactNode }) =
   // Get WebSocket URL pointing to the backend server
   const getWebSocketUrl = useCallback((): string | null => {
     if (typeof window === 'undefined') return null;
-    
-    // Get the backend URL from environment variables or use default
+
+    // 1) Allow explicit override for smoother Docker networking
+    const explicit = process.env.NEXT_PUBLIC_WS_URL;
+    if (explicit && explicit.startsWith('ws')) {
+      return explicit;
+    }
+
+    // 2) Fallback to deriving from API URL (current behavior)
     const backendUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8080';
-    
-    // Convert http(s) to ws(s)
     const wsProtocol = backendUrl.startsWith('https') ? 'wss:' : 'ws:';
     const wsHost = backendUrl.replace(/^https?:\/\//, '');
-    
     return `${wsProtocol}//${wsHost}/ws`;
   }, []);
 

@@ -8,6 +8,7 @@ import (
 
 	"social-network/internal/auth"
 	"social-network/pkg/websocket"
+
 	"github.com/gorilla/mux"
 )
 

@@ -1,17 +1,37 @@
-version: '3.8'
-
 services:
   backend:
     build:
       context: ./backend
       dockerfile: Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 10s
+    stop_signal: SIGTERM
+    ulimits:
+      nofile:
+        soft: 65536
+        hard: 65536
+    sysctls:
+      net.ipv4.tcp_keepalive_time: 30
+      net.ipv4.tcp_keepalive_intvl: 10
+      net.ipv4.tcp_keepalive_probes: 3
     ports:
-      - "8080:8080"
+      - "8081:8080" # expose backend on host 8081 to avoid local conflicts
     environment:
       - PORT=8080
     volumes:
       - ./backend/data:/root/data
       - ./backend/static:/root/static
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - social-network
 
@@ -19,14 +39,32 @@ services:
     build:
       context: ./frontend
       dockerfile: Dockerfile
+    restart: unless-stopped
+    stop_grace_period: 10s
     ports:
       - "3000:3000"
     environment:
       - PORT=3000
       - BACKEND_ORIGIN=http://backend:8080
+      - NEXT_PUBLIC_API_URL=http://localhost:8081
+      - NEXT_PUBLIC_WS_URL=ws://localhost:8081/ws
       - NEXT_IGNORE_BUILD_ERRORS=1
+    volumes:
+      - next_cache:/app/.next
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3000/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     networks:
       - social-network
 
@@ -35,4 +73,5 @@ networks:
     driver: bridge
 
 volumes:
-  data: 
+  data:
+  next_cache:
