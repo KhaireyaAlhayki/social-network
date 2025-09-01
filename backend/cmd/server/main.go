@@ -1,11 +1,11 @@
 package main
 
 import (
-	"log"
-	"net/http"
-	"os"
-	"social-network/internal/auth"
-	"social-network/internal/followers"
+    "log"
+    "net/http"
+    "os"
+    "social-network/internal/auth"
+    "social-network/internal/followers"
 	"social-network/internal/groups"
 	"social-network/internal/messages"
 	"social-network/internal/notifications"
@@ -62,33 +62,34 @@ func main() {
 
 	handlers.RegisterRoutes(router, server, authService)
 
+	// Register centralized NotFound/MethodNotAllowed HTML handlers
+	handlers.RegisterNotFound(router)
+
 	// Root handler - redirect to API or serve frontend
 	router.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/" {
-			// Redirect to API docs or serve a simple welcome page
-			w.Header().Set("Content-Type", "text/html")
-			w.Write([]byte(`
-				<!DOCTYPE html>
-				<html>
-				<head>
-					<title>Social Network API</title>
-					<link rel="icon" href="/favicon.ico" type="image/x-icon">
-				</head>
-				<body>
-					<h1>Social Network API</h1>
-					<p>API is running successfully!</p>
-					<p>Available endpoints:</p>
-					<ul>
-						<li><a href="/api/users">/api/users</a> - Get all users</li>
-						<li><a href="/api/auth/me">/api/auth/me</a> - Get current user</li>
-					</ul>
-				</body>
-				</html>
-			`))
-		} else {
-			http.NotFound(w, r)
-		}
+		// Serve a simple welcome page
+		w.Header().Set("Content-Type", "text/html")
+		w.Write([]byte(`
+			<!DOCTYPE html>
+			<html>
+			<head>
+				<title>Social Network API</title>
+				<link rel="icon" href="/favicon.ico" type="image/x-icon">
+			</head>
+			<body>
+				<h1>Social Network API</h1>
+				<p>API is running successfully!</p>
+				<p>Available endpoints:</p>
+				<ul>
+					<li><a href="/api/users">/api/users</a> - Get all users</li>
+					<li><a href="/api/auth/me">/api/auth/me</a> - Get current user</li>
+				</ul>
+			</body>
+			</html>
+		`))
 	})
+
+    // NotFound/MethodNotAllowed are already set globally; no catch-all route needed
 
 	// Start server
 	port := os.Getenv("PORT")
@@ -98,7 +99,7 @@ func main() {
 
 	log.Printf("Server starting on port %s", port)
 	log.Printf("Open http://localhost:%s in your browser", port)
-	log.Fatal(http.ListenAndServe(":"+port, router))
+	log.Fatal(http.ListenAndServe(":"+port, Cors(router)))
 }
 
 func Cors(next http.Handler) http.Handler {
