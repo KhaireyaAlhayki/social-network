@@ -221,7 +221,7 @@ export default function Chat({ currentUser, recipient, onClose, onMessageActivit
 
   const handleMessageClick = (msg: Message) => {
     console.log('Clicked message:', msg);
-  };
+  }; // Has potential to include more functionality--copying or replying
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
