@@ -235,7 +235,7 @@ func (r *Repository) GetByUserID(userID, currentUserID string) ([]*Post, error) 
         ORDER BY p.created_at DESC
     `
 
-    rows, err := r.db.Query(query, userID, currentUserID, currentUserID, currentUserID)
+	rows, err := r.db.Query(query, userID, currentUserID, currentUserID, currentUserID)
 	if err != nil {
 		return nil, err
 	}

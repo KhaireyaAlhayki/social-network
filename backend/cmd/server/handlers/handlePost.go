@@ -147,10 +147,12 @@ func (s *Server) HandleGetPost(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	postID := vars["id"]
 
-	currentUser := auth.GetUserFromContext(r)
+	// This endpoint doesn't require auth, but we still want to recognize the
+	// viewer if they are authenticated via session cookie. Do NOT rely on
+	// context here because this route isn't wrapped with RequireAuth.
 	userID := ""
-	if currentUser != nil {
-		userID = currentUser.ID
+	if user, err := s.AuthService.GetCurrentUser(r); err == nil && user != nil {
+		userID = user.ID
 	}
 
 	post, err := s.PostRepo.GetByIDForUser(postID, userID)
@@ -247,6 +249,12 @@ func (s *Server) HandleCreateComment(w http.ResponseWriter, r *http.Request) {
 	vars := mux.Vars(r)
 	postID := vars["id"]
 	userID := currentUser.ID
+
+	// Ensure the user is allowed to view/comment on the post, including private visibility.
+	if _, err := s.PostRepo.GetByIDForUser(postID, userID); err != nil {
+		auth.WriteError(w, http.StatusNotFound, "Post not found or not accessible")
+		return
+	}
 
 	contentType := r.Header.Get("Content-Type")
 	var content string
