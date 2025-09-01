@@ -118,10 +118,27 @@ func (r *Repository) GetByIDForUser(id, userID string) (*Post, error) {
 
 	post.User = user
 
-	// Privacy enforcement
-	if post.Privacy == "private" && post.UserID != userID {
-		allowed, err := r.IsUserAllowedForPost(post.ID, userID)
-		if err != nil || !allowed {
+	// Privacy enforcement (owner can always see)
+	if post.UserID != userID {
+		switch post.Privacy {
+		case "public":
+			// allowed
+		case "almost_private":
+			// ensure viewer follows author (accepted)
+			var count int
+			err := r.db.QueryRow(
+				"SELECT COUNT(*) FROM followers WHERE follower_id = ? AND following_id = ? AND status = 'accepted'",
+				userID, post.UserID,
+			).Scan(&count)
+			if err != nil || count == 0 {
+				return nil, ErrPostNotFound
+			}
+		case "private":
+			allowed, err := r.IsUserAllowedForPost(post.ID, userID)
+			if err != nil || !allowed {
+				return nil, ErrPostNotFound
+			}
+		default:
 			return nil, ErrPostNotFound
 		}
 	}
@@ -200,15 +217,25 @@ func (r *Repository) GetByUserID(userID, currentUserID string) ([]*Post, error) 
 	}
 
 	query := `
-		SELECT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
-		       u.id, u.first_name, u.last_name, u.avatar_path
-		FROM posts p
-		JOIN users u ON p.user_id = u.id
-		WHERE p.user_id = ?
-		ORDER BY p.created_at DESC
-	`
+        SELECT DISTINCT p.id, p.user_id, p.content, p.image_path, p.privacy, p.created_at, p.updated_at,
+               u.id, u.first_name, u.last_name, u.avatar_path
+        FROM posts p
+        JOIN users u ON p.user_id = u.id
+        WHERE p.user_id = ? AND (
+              (p.privacy = 'public') OR
+              (p.privacy = 'almost_private' AND EXISTS (
+                  SELECT 1 FROM followers f 
+                  WHERE f.follower_id = ? AND f.following_id = p.user_id AND f.status = 'accepted'
+              )) OR
+              (p.privacy = 'private' AND EXISTS (
+                  SELECT 1 FROM post_privacy pp WHERE pp.post_id = p.id AND pp.follower_id = ?
+              )) OR
+              (p.user_id = ?)
+        )
+        ORDER BY p.created_at DESC
+    `
 
-	rows, err := r.db.Query(query, userID)
+    rows, err := r.db.Query(query, userID, currentUserID, currentUserID, currentUserID)
 	if err != nil {
 		return nil, err
 	}

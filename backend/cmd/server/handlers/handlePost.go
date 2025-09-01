@@ -13,6 +13,7 @@ import (
 
 	"social-network/internal/auth"
 	"social-network/internal/posts"
+
 	"github.com/gorilla/mux"
 )
 
@@ -62,7 +63,16 @@ func (s *Server) HandleCreatePost(w http.ResponseWriter, r *http.Request) {
 		}
 		content = r.FormValue("content")
 		privacy = r.FormValue("privacy")
-		allowedFollowers = r.Form["allowed_followers"] // multi-select
+		// Accept both keys to be robust to different form encodings
+		if vals, ok := r.Form["allowed_followers"]; ok && len(vals) > 0 {
+			allowedFollowers = vals
+		}
+		if vals, ok := r.Form["allowed_followers[]"]; ok && len(vals) > 0 {
+			// merge unique
+			added := map[string]struct{}{}
+			for _, v := range allowedFollowers { added[v] = struct{}{} }
+			for _, v := range vals { if _, ok := added[v]; !ok { allowedFollowers = append(allowedFollowers, v) } }
+		}
 
 		file, handler, err := r.FormFile("image")
 		if err == nil && file != nil {
