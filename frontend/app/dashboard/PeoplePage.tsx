@@ -67,7 +67,10 @@ export default function PeoplePage() {
           setSelectedUserId(null);
           // Clear query param to persist list view on refresh
           if (typeof window !== 'undefined') {
-            router.push('/dashboard/people');
+            const url = new URL(window.location.href);
+            url.searchParams.delete('user');
+            // Update the URL without triggering a Next.js navigation/re-render
+            window.history.replaceState(null, '', url.toString());
           }
         }} 
       />
@@ -118,7 +121,12 @@ export default function PeoplePage() {
                   setSelectedUserId(user.id);
                   // Push selection to URL using username instead of userId
                   const username = generateUsernameFromUser(user);
-                  router.push(`/dashboard/people?user=${encodeURIComponent(username)}`);
+                  if (typeof window !== 'undefined') {
+                    const url = new URL(window.location.href);
+                    url.searchParams.set('user', username);
+                    // Update the URL without triggering a Next.js navigation/re-render
+                    window.history.replaceState(null, '', url.toString());
+                  }
                 }}
                 className="font-semibold text-blue-600 hover:underline cursor-pointer"
               >

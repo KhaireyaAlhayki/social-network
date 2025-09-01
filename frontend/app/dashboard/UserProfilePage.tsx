@@ -66,15 +66,9 @@ export default function UserProfilePage({ userId, onBack }: UserProfilePageProps
     });
   };
 
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center py-8">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600"></div>
-      </div>
-    );
-  }
+  // Instead of an early spinner, show a skeleton within the final layout to avoid flicker
 
-  if (error || !profile) {
+  if (!loading && (error || !profile)) {
     return (
       <div className="text-center py-8">
         <button
@@ -89,7 +83,7 @@ export default function UserProfilePage({ userId, onBack }: UserProfilePageProps
   }
 
   // Check if this is the current user's own profile
-  const isOwnProfile = currentUser?.id === profile.id;
+  const isOwnProfile = currentUser?.id === profile?.id;
 
   return (
     <div className="max-w-4xl mx-auto">
@@ -104,7 +98,9 @@ export default function UserProfilePage({ userId, onBack }: UserProfilePageProps
         {/* Header with avatar and name */}
         <div className="flex flex-col items-center pt-16 pb-4 px-8 bg-gradient-to-r from-blue-50 to-purple-50">
           <div className="w-32 h-32 rounded-full border-4 border-white shadow-lg bg-white mb-4 flex items-center justify-center overflow-hidden">
-            {profile.avatar_path ? (
+            {loading ? (
+              <div className="w-full h-full animate-pulse bg-gray-100" />
+            ) : profile?.avatar_path ? (
               <img
                 src={getAvatarUrl(profile.avatar_path)}
                 alt={profile.first_name}
@@ -114,65 +110,95 @@ export default function UserProfilePage({ userId, onBack }: UserProfilePageProps
               <UserIcon className="h-20 w-20 text-gray-300" />
             )}
           </div>
-          <h1 className="text-2xl font-bold text-gray-900 mb-1">
-            {profile.first_name} {profile.last_name}
-          </h1>
-          {profile.nickname && (
-            <span className="text-blue-500 text-lg mb-1">@{profile.nickname}</span>
+          {loading ? (
+            <>
+              <div className="h-6 w-48 bg-gray-200 rounded animate-pulse mb-2" />
+              <div className="h-4 w-32 bg-gray-200 rounded animate-pulse mb-2" />
+              <div className="h-4 w-40 bg-gray-200 rounded animate-pulse mb-2" />
+            </>
+          ) : (
+            <>
+              <h1 className="text-2xl font-bold text-gray-900 mb-1">
+                {profile?.first_name} {profile?.last_name}
+              </h1>
+              {profile?.nickname && (
+                <span className="text-blue-500 text-lg mb-1">@{profile.nickname}</span>
+              )}
+              <span className="text-gray-500 text-sm mb-2 flex items-center gap-1">
+                {profile?.is_public ? (
+                  <><Globe className="h-4 w-4 inline" /> Public Profile</>
+                ) : (
+                  <><Lock className="h-4 w-4 inline" /> Private Profile</>
+                )}
+              </span>
+            </>
           )}
-          <span className="text-gray-500 text-sm mb-2 flex items-center gap-1">
-            {profile.is_public ? (
-              <><Globe className="h-4 w-4 inline" /> Public Profile</>
-            ) : (
-              <><Lock className="h-4 w-4 inline" /> Private Profile</>
-            )}
-          </span>
           
           {/* Follow/Unfollow/Pending section */}
-          <FollowSection
-            userId={profile.id}
-            isOwnProfile={isOwnProfile}
-            isPublic={profile.is_public}
-          />
+          {!loading && profile && (
+            <FollowSection
+              userId={profile.id}
+              isOwnProfile={isOwnProfile}
+              isPublic={profile.is_public}
+            />
+          )}
         </div>
         
         {/* Details section - only show email for own profile */}
         <div className="px-8 py-6 space-y-4">
-          {isOwnProfile && (
-            <div className="flex items-center gap-2 text-gray-700">
-              <Mail className="h-5 w-5 text-blue-500" />
-              <span className="font-medium">Email:</span>
-              <span>{profile.email}</span>
-            </div>
-          )}
-          <div className="flex items-center gap-2 text-gray-700">
-            <Cake className="h-5 w-5 text-pink-400" />
-            <span className="font-medium">Birthday:</span>
-            <span>{formatDate(profile.date_of_birth)}</span>
-          </div>
-          <div className="flex items-center gap-2 text-gray-700">
-            <Calendar className="h-5 w-5 text-green-500" />
-            <span className="font-medium">Joined:</span>
-            <span>{formatDate(profile.created_at)}</span>
-          </div>
-          {profile.about_me && (
-            <div className="pt-2">
-              <span className="block font-medium text-gray-800 mb-1">About Me:</span>
-              <p className="text-gray-700 whitespace-pre-line break-words overflow-hidden bg-gray-50 rounded p-3 border border-gray-100">
-                {profile.about_me}
-              </p>
-            </div>
+          {loading ? (
+            <>
+              <div className="h-5 w-56 bg-gray-200 rounded animate-pulse" />
+              <div className="h-5 w-64 bg-gray-200 rounded animate-pulse" />
+              <div className="h-24 w-full bg-gray-100 rounded animate-pulse" />
+            </>
+          ) : (
+            <>
+              {isOwnProfile && (
+                <div className="flex items-center gap-2 text-gray-700">
+                  <Mail className="h-5 w-5 text-blue-500" />
+                  <span className="font-medium">Email:</span>
+                  <span>{profile?.email}</span>
+                </div>
+              )}
+              <div className="flex items-center gap-2 text-gray-700">
+                <Cake className="h-5 w-5 text-pink-400" />
+                <span className="font-medium">Birthday:</span>
+                <span>{profile && formatDate(profile.date_of_birth)}</span>
+              </div>
+              <div className="flex items-center gap-2 text-gray-700">
+                <Calendar className="h-5 w-5 text-green-500" />
+                <span className="font-medium">Joined:</span>
+                <span>{profile && formatDate(profile.created_at)}</span>
+              </div>
+              {profile?.about_me && (
+                <div className="pt-2">
+                  <span className="block font-medium text-gray-800 mb-1">About Me:</span>
+                  <p className="text-gray-700 whitespace-pre-line break-words overflow-hidden bg-gray-50 rounded p-3 border border-gray-100">
+                    {profile.about_me}
+                  </p>
+                </div>
+              )}
+            </>
           )}
         </div>
         
         {/* User Posts Section */}
         <div className="px-8 py-6 border-t border-gray-100">
-          <UserPosts 
-            userId={profile.id} 
-            isOwnProfile={isOwnProfile} 
-            isPublic={profile.is_public}
-            isFollowing={isFollowing}
-          />
+          {loading || !profile ? (
+            <div className="space-y-3">
+              <div className="h-5 w-40 bg-gray-200 rounded animate-pulse" />
+              <div className="h-24 w-full bg-gray-100 rounded animate-pulse" />
+              <div className="h-24 w-full bg-gray-100 rounded animate-pulse" />
+            </div>
+          ) : (
+            <UserPosts 
+              userId={profile.id} 
+              isOwnProfile={isOwnProfile} 
+              isPublic={profile.is_public}
+              isFollowing={isFollowing}
+            />
+          )}
         </div>
       </div>
     </div>
