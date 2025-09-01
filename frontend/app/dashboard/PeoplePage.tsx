@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import api from "../../lib/axios";
 import { getAvatarUrl } from "../../lib/utils/avatar";
+import { generateUsernameFromUser, createUsernameToIdMap, getUserIdFromUsername } from "../../lib/utils/username";
 import UserProfilePage from "./UserProfilePage";
 
 interface User {
@@ -21,15 +22,21 @@ export default function PeoplePage() {
   const [error, setError] = useState("");
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [usernameToIdMap, setUsernameToIdMap] = useState<Record<string, string>>({});
   const router = useRouter();
   const searchParams = useSearchParams();
 
   // Restore selection from URL on mount
   useEffect(() => {
-    const fromUrl = searchParams?.get("userId");
-    if (fromUrl) setSelectedUserId(fromUrl);
+    const usernameFromUrl = searchParams?.get("user");
+    if (usernameFromUrl) {
+      const userId = getUserIdFromUsername(usernameFromUrl, usernameToIdMap);
+      if (userId) {
+        setSelectedUserId(userId);
+      }
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [usernameToIdMap]);
 
   useEffect(() => {
     setLoading(true);
@@ -38,8 +45,11 @@ export default function PeoplePage() {
       api.get("/api/auth/me")
     ])
       .then(([usersRes, meRes]) => {
-        setUsers(usersRes.data);
+        const usersData = usersRes.data;
+        setUsers(usersData);
         setMe(meRes.data);
+        // Create username to ID mapping
+        setUsernameToIdMap(createUsernameToIdMap(usersData));
       })
       .catch(() => setError("Failed to load users"))
       .finally(() => setLoading(false));
@@ -77,6 +87,7 @@ export default function PeoplePage() {
 
   return (
     <div className="max-w-2xl mx-auto mt-10 px-4">
+      
       <h1 className="text-2xl font-bold mb-6">People</h1>
       
       {/* Search Input */}
@@ -105,8 +116,9 @@ export default function PeoplePage() {
               <button 
                 onClick={() => {
                   setSelectedUserId(user.id);
-                  // Push selection to URL so refresh stays on the profile
-                  router.push(`/dashboard/people?userId=${encodeURIComponent(user.id)}`);
+                  // Push selection to URL using username instead of userId
+                  const username = generateUsernameFromUser(user);
+                  router.push(`/dashboard/people?user=${encodeURIComponent(username)}`);
                 }}
                 className="font-semibold text-blue-600 hover:underline cursor-pointer"
               >
