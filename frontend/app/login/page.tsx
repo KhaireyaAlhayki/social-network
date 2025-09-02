@@ -53,9 +53,9 @@ export default function LoginPage() {
       sessionStorage.removeItem('redirectUrl');
       router.push(redirectUrl);
     } catch (error: any) {
-      const errorMessage = error.response?.data?.error || 'Login failed. Please check your credentials.';
+      const errorMessage = error.message || 'Login failed. Please check your credentials.';
       toast.error(errorMessage);
-      throw error;
+      console.error('Login error:', error);
     } finally {
       setLoading(false);
     }

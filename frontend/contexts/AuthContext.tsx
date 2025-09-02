@@ -62,15 +62,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const login = async (credentials: LoginCredentials) => {
-    const response = await api.post('/api/auth/login', credentials, {
-      withCredentials: true,
-    });
-    
-    // After successful login, fetch and set the user data
-    const userData = await getMe();
-    setUser(userData);
-    
-    return response.data;
+    try {
+      const response = await api.post('/api/auth/login', credentials, {
+        withCredentials: true,
+      });
+      
+      // After successful login, fetch and set the user data
+      const userData = await getMe();
+      setUser(userData);
+      
+      return response.data;
+    } catch (error: any) {
+      if (error.response && error.response.status === 401) {
+        throw new Error('Invalid email or password');
+      }
+      throw new Error('An error occurred during login. Please try again.');
+    }
   };
 
   const value = {
