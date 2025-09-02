@@ -143,13 +143,45 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     localStorage.setItem(key, JSON.stringify(conversationLastMessageTimes));
   }, [conversationLastMessageTimes, user]);
 
+  // Clear unread counts for users who are no longer eligible for DMs
+  const clearIneligibleUserCounts = useCallback((currentEligibleUsers: ChatUser[]) => {
+    if (!user) return;
+    
+    setUnreadCounts(prevCounts => {
+      const eligibleUserIds = new Set(currentEligibleUsers.map(u => u.id));
+      const newPrivateCounts = { ...prevCounts.private };
+      let hasChanges = false;
+      
+      // Check each user with unread messages
+      Object.keys(prevCounts.private).forEach(userId => {
+        // If user is not in eligible users and has unread messages, clear them
+        if (!eligibleUserIds.has(userId) && prevCounts.private[userId] > 0) {
+          console.log(`[useChatState] Clearing unread count for ineligible user: ${userId}`);
+          newPrivateCounts[userId] = 0;
+          hasChanges = true;
+        }
+      });
+      
+      return hasChanges 
+        ? { ...prevCounts, private: newPrivateCounts }
+        : prevCounts;
+    });
+  }, [user]);
+
   // Fetch eligible users and groups when user changes
   useEffect(() => {
     if (!user) return;
-    fetchEligibleUsers(user.id).then((users) => setEligibleUsers(users as ChatUser[]));
+    
+    const updateUsers = async () => {
+      const users = await fetchEligibleUsers(user.id) as ChatUser[];
+      setEligibleUsers(users);
+      clearIneligibleUserCounts(users);
+    };
+    
+    void updateUsers();
     void fetchUserGroups();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [user]);
+
+  }, [user, clearIneligibleUserCounts]);
 
   const fetchUserGroups = useCallback(async () => {
     if (!user) return;
@@ -166,9 +198,12 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     if (!user) return;
     try {
       const users = await fetchEligibleUsers(user.id);
-      setEligibleUsers(users as ChatUser[]);
+      const chatUsers = users as ChatUser[];
+      setEligibleUsers(chatUsers);
+      return chatUsers;
     } catch (error) {
       console.error("Error fetching eligible users:", error);
+      return [];
     }
   }, [user]);
 
@@ -181,7 +216,11 @@ export function useChatState({ user, lastMessage }: UseChatStateParams) {
     if (lastMessage.type === "eligible_users_update") {
       const timer = setTimeout(() => {
         console.log('[useChatState] Refreshing eligible users');
-        void updateEligibleUsers();
+        updateEligibleUsers().then(users => {
+          if (users) {
+            clearIneligibleUserCounts(users);
+          }
+        });
       }, 100);
       return () => clearTimeout(timer);
     }
