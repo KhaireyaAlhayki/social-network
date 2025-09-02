@@ -157,6 +157,21 @@ func (s *Server) HandleGetPost(w http.ResponseWriter, r *http.Request) {
 
 	post, err := s.PostRepo.GetByIDForUser(postID, userID)
 	if err != nil {
+		// Fall back to group post lookup. Group posts require membership.
+		if gp, err2 := s.PostRepo.GetGroupPostByID(postID); err2 == nil && gp != nil && gp.GroupID != nil {
+			// Must be authenticated and a member of the group
+			if userID == "" {
+				auth.WriteError(w, http.StatusNotFound, "Post not found")
+				return
+			}
+			isMember, merr := s.GroupRepo.IsMember(*gp.GroupID, userID)
+			if merr != nil || !isMember {
+				auth.WriteError(w, http.StatusNotFound, "Post not found")
+				return
+			}
+			auth.WriteJSON(w, http.StatusOK, gp)
+			return
+		}
 		auth.WriteError(w, http.StatusNotFound, "Post not found")
 		return
 	}
@@ -251,9 +266,21 @@ func (s *Server) HandleCreateComment(w http.ResponseWriter, r *http.Request) {
 	userID := currentUser.ID
 
 	// Ensure the user is allowed to view/comment on the post, including private visibility.
+	// First, check normal posts table. If not found, attempt group_posts with membership check.
 	if _, err := s.PostRepo.GetByIDForUser(postID, userID); err != nil {
-		auth.WriteError(w, http.StatusNotFound, "Post not found or not accessible")
-		return
+		// Try group post path
+		if gp, err2 := s.PostRepo.GetGroupPostByID(postID); err2 == nil && gp != nil && gp.GroupID != nil {
+			// Verify user is a member of the group
+			isMember, merr := s.GroupRepo.IsMember(*gp.GroupID, userID)
+			if merr != nil || !isMember {
+				auth.WriteError(w, http.StatusNotFound, "Post not found or not accessible")
+				return
+			}
+			// Accessible as group post; proceed to accept the comment
+		} else {
+			auth.WriteError(w, http.StatusNotFound, "Post not found or not accessible")
+			return
+		}
 	}
 
 	contentType := r.Header.Get("Content-Type")

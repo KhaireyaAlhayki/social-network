@@ -46,7 +46,7 @@ export default function PostsFeed({ posts, loading, groupId }: { posts: Post[]; 
                 <p className="text-xs text-neutral-500">{new Date(post.created_at).toLocaleString()}</p>
               </div>
             </div>
-            <p className="text-neutral-800 mb-4 text-base leading-relaxed whitespace-pre-wrap">{post.content}</p>
+            <p className="text-neutral-800 mb-4 text-base leading-relaxed break-words whitespace-pre-wrap">{post.content}</p>
             {post.image_path && (
               <img src={`http://localhost:8080${post.image_path}`} alt="Post Image" className="max-w-full rounded-xl border shadow-soft mb-4 hover:shadow-glow transition-all duration-300" />
             )}

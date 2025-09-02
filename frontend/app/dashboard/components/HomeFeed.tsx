@@ -65,7 +65,7 @@ export default function HomeFeed({
   onGoToPeople,
 }: HomeFeedProps) {
   const router = useRouter();
-  const MAX_POST_CHARS = 100;
+  const MAX_POST_CHARS = 1000;
   const postCharCount = (postContent || "").length;
   const [showEmojiPicker, setShowEmojiPicker] = useState(false);
   const postTextareaRef = useRef<HTMLTextAreaElement | null>(null);

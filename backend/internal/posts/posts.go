@@ -21,6 +21,44 @@ type Post struct {
 	CommentCount int        `json:"comment_count"`
 }
 
+// GetGroupPostByID returns a single group-scoped post by its ID.
+// It does not enforce membership; callers should validate access.
+func (r *Repository) GetGroupPostByID(id string) (*Post, error) {
+    query := `
+        SELECT gp.id, gp.group_id, gp.user_id, gp.content, gp.image_path, gp.created_at,
+               u.id, u.first_name, u.last_name, u.avatar_path
+        FROM group_posts gp
+        JOIN users u ON gp.user_id = u.id
+        WHERE gp.id = ?
+    `
+
+    post := &Post{}
+    user := &User{}
+    var groupID string
+
+    err := r.db.QueryRow(query, id).Scan(
+        &post.ID, &groupID, &post.UserID, &post.Content, &post.ImagePath, &post.CreatedAt,
+        &user.ID, &user.FirstName, &user.LastName, &user.AvatarPath,
+    )
+    if err != nil {
+        return nil, err
+    }
+
+    post.User = user
+    post.GroupID = &groupID
+    // group_posts table does not track updated_at; mirror created_at for consistency
+    post.UpdatedAt = post.CreatedAt
+
+    // Load comments for the post
+    comments, err := r.GetCommentsByPostID(id)
+    if err != nil {
+        return nil, err
+    }
+    post.Comments = comments
+
+    return post, nil
+}
+
 type Comment struct {
 	ID        string    `json:"id"`
 	PostID    string    `json:"post_id"`

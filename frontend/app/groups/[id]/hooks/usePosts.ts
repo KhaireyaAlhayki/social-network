@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import axios from 'axios'
+import api from '../../../../lib/axios'
 import toast from 'react-hot-toast'
 
 import type { Post } from '../../../../types/group'
@@ -20,8 +20,12 @@ export function usePosts(groupId: string, isMember?: boolean) {
     }
     try {
       setFeedLoading(true)
-      const response = await axios.get(`http://localhost:8080/api/groups/${groupId}/posts`, {
-        withCredentials: true
+      const response = await api.get(`/api/groups/${groupId}/posts`, {
+        params: {
+          sort: 'newest',
+          limit: 20,
+        },
+        withCredentials: true,
       })
       setPosts(response.data || [])
     } catch (error: any) {
@@ -58,9 +62,9 @@ export function usePosts(groupId: string, isMember?: boolean) {
         formData.append('image', postImage)
       }
 
-      await axios.post(`http://localhost:8080/api/groups/${groupId}/posts`, formData, {
+      await api.post(`/api/groups/${groupId}/posts`, formData, {
         headers: { 'Content-Type': 'multipart/form-data' },
-        withCredentials: true
+        withCredentials: true,
       })
 
       toast.success('Post created successfully!')
@@ -87,4 +91,5 @@ export function usePosts(groupId: string, isMember?: boolean) {
     fetchPosts,
   }
 }
+
 
