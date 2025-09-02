@@ -4,6 +4,7 @@ import api from "../../lib/axios";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { getAvatarUrl } from "../../lib/utils/avatar";
+import { generateUsername } from "../../lib/utils/username";
 
 interface User {
   id: string;
@@ -68,7 +69,7 @@ export default function UsersPage() {
               )}
             </div>
             <div className="flex-1">
-              <Link href={`/profile/${user.id}`} className="font-semibold text-blue-600 hover:underline">
+              <Link href={`/profile/${generateUsername(user.first_name, user.last_name)}`} className="font-semibold text-blue-600 hover:underline">
                 {user.first_name} {user.last_name}
               </Link>
               {user.nickname && <span className="ml-2 text-blue-400">@{user.nickname}</span>}

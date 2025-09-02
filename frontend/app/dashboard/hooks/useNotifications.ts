@@ -5,6 +5,7 @@ import api from "../../../lib/axios";
 import { getAvatarUrl } from "../../../lib/utils/avatar";
 import type { NotificationItem } from "../types";
 import toast from "react-hot-toast";
+import { generateUsername } from "../../../lib/utils/username";
 
 // Use NotificationItem from NotificationsDropdown to keep types consistent
 
@@ -70,11 +71,24 @@ export function useNotifications({
       // Sanitize any legacy concatenated messages and dedupe
       const sanitized = (list || []).map((n) => {
         if (!n || typeof n.content !== 'string') return n as any;
+        const contentLc = n.content.toLowerCase();
         // If content starts with the final message and then repeats a base 'requested to join ...', trim the repetition
         if ((n.type === 'group_join_request' || n.type === 'join_request_accepted' || n.type === 'join_request_rejected') && /Your request to join .* was (accepted|rejected)!?/i.test(n.content)) {
           const idx = n.content.toLowerCase().indexOf(' requested to join ');
           if (idx > -1) {
             return { ...n, title: 'Group Join Request', type: 'group_join_request', content: n.content.substring(0, idx).trim() } as any;
+          }
+        }
+        // New: if a message includes "accepted/declined your invitation to join ..." followed by an extra "invited you to join ...",
+        // trim the trailing invite fragment to avoid duplication like: "... accepted your invitation to join X invited you to join X"
+        if (
+          (n.type === 'group_invitation' || n.type === 'group_invite' || n.type === 'group_invite_accepted' || n.type === 'group_invite_declined') &&
+          (contentLc.includes('accepted your invitation to join') || contentLc.includes('declined your invitation to join')) &&
+          contentLc.includes(' invited you to join ')
+        ) {
+          const cut = contentLc.indexOf(' invited you to join ');
+          if (cut > -1) {
+            return { ...n, content: n.content.substring(0, cut).trim(), title: n.title || 'Group Invitation' } as any;
           }
         }
         return n as any;
@@ -288,7 +302,17 @@ export function useNotifications({
         break;
       case 'follow_accepted':
         if (notification.related_id) {
-          router.push(`/profile/${notification.related_id}`);
+          try {
+            const res = await api.get(`/api/users/${notification.related_id}`);
+            const u = res.data as { first_name: string; last_name: string };
+            const username = generateUsername(u.first_name, u.last_name);
+            router.push(`/profile/${username}`);
+          } catch (e) {
+            // Fallback: show in dashboard panel without exposing ID in URL
+            onSetSelectedUserProfileId(notification.related_id);
+            onSetPage('user_profile');
+            pushDashboard('/profile');
+          }
         }
         break;
       case 'group_post':

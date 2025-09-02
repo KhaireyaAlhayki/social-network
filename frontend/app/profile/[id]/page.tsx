@@ -1,11 +1,13 @@
 "use client";
 import React, { useEffect, useState } from "react";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
-import { useParams } from "next/navigation";
+import Link from "next/link";
+import { useParams, usePathname } from "next/navigation";
 import axios from "../../../lib/axios";
 import FollowSection from "../FollowSection";
 import UserPosts from "../UserPosts";
 import { getAvatarUrl } from "../../../lib/utils/avatar";
+import { generateUsername } from "../../../lib/utils/username";
 
 interface UserProfile {
   id: string;
@@ -24,19 +26,54 @@ interface UserProfile {
 
 export default function UserProfilePage() {
   const params = useParams();
-  const userId = params.id as string;
+  const param = params.id as string; // could be UUID or username slug
+  const pathname = usePathname();
   
+  const [resolvedUserId, setResolvedUserId] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
+  // Simple UUID v4 checker
+  const isUUID = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
+
+  // Resolve param -> userId (UUID) if needed
   useEffect(() => {
-    if (!userId) return;
+    let cancelled = false;
+    async function resolve() {
+      if (!param) return;
+      // If already a UUID, use directly
+      if (isUUID(param)) {
+        setResolvedUserId(param);
+        return;
+      }
+      try {
+        // Fallback: fetch users and map username slug -> id
+        const usersRes = await axios.get("/api/users", { withCredentials: true });
+        const users: Array<{ id: string; first_name: string; last_name: string }> = usersRes.data || [];
+        const match = users.find(u => generateUsername(u.first_name, u.last_name) === param);
+        if (!cancelled) {
+          if (match) setResolvedUserId(match.id);
+          else {
+            setError("User not found");
+            setResolvedUserId(null);
+          }
+        }
+      } catch (e) {
+        if (!cancelled) setError("Failed to resolve user");
+      }
+    }
+    resolve();
+    return () => { cancelled = true; };
+  }, [param]);
+
+  useEffect(() => {
+    if (!resolvedUserId) return;
 
     setLoading(true);
     Promise.all([
-      axios.get(`/api/users/${userId}`, { withCredentials: true }),
+      axios.get(`/api/users/${resolvedUserId}`, { withCredentials: true }),
       axios.get("/api/auth/me", { withCredentials: true })
     ])
       .then(([profileRes, currentUserRes]) => {
@@ -54,7 +91,18 @@ export default function UserProfilePage() {
         }
         setLoading(false);
       });
-  }, [userId]);
+  }, [resolvedUserId]);
+
+  // If the URL used an ID, replace it with the username slug once we have the profile (no navigation)
+  useEffect(() => {
+    if (!profile || !param) return;
+    if (typeof window === 'undefined') return;
+    if (isUUID(param)) {
+      const username = generateUsername(profile.first_name, profile.last_name);
+      const nextUrl = `/profile/${encodeURIComponent(username)}` + (window.location.search || "");
+      window.history.replaceState({}, '', nextUrl);
+    }
+  }, [profile, param]);
 
   const formatDate = (dateString: string) => {
     return new Date(dateString).toLocaleDateString("en-US", {
@@ -85,6 +133,17 @@ export default function UserProfilePage() {
 
   return (
     <div className="max-w-4xl mx-auto mt-10 px-4">
+      {/* Return to Home button (only show when not inside dashboard) */}
+      {!pathname.startsWith("/dashboard") && (
+        <div className="mb-4">
+          <Link
+            href="/"
+            className="inline-flex items-center px-3 py-1.5 rounded border border-gray-300 text-gray-700 hover:bg-gray-50 transition-colors"
+          >
+            Return to Home
+          </Link>
+        </div>
+      )}
       <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-visible min-h-[600px]">
         {/* Header with avatar and name */}
         <div className="flex flex-col items-center pt-16 pb-4 px-8 bg-gradient-to-r from-blue-50 to-purple-50">
