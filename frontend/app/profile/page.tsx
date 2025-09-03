@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
 import axios from "../../lib/axios";
 import { getAvatarUrl } from "../../lib/utils/avatar";
+import UnauthorizedCard from "../../components/ui/UnauthorizedCard";
 
 interface UserProfile {
   id: string;
@@ -28,6 +29,7 @@ export const ProfilePage: React.FC = () => {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [unauthorized, setUnauthorized] = useState(false);
   const [editing, setEditing] = useState(false);
 
   useEffect(() => {
@@ -39,7 +41,8 @@ export const ProfilePage: React.FC = () => {
       })
       .catch((err) => {
         if (err.response && err.response.status === 401) {
-          // Not logged in, not an error for login/profile
+          // Not logged in
+          setUnauthorized(true);
           setProfile(null);
         } else {
           setError("Failed to load profile");
@@ -64,12 +67,28 @@ export const ProfilePage: React.FC = () => {
     );
   }
 
-  if (error || !profile) {
+  if (unauthorized) {
+    return (
+      <UnauthorizedCard
+        loginHref="/login"
+        homeHref="/"
+        title="You need to be logged in to view profiles"
+        description="Please sign in to view user profiles. If you don't have an account, you can create one from the login page."
+      />
+    );
+  }
+
+  if (error) {
     return (
       <div className="text-center py-8">
-        <p className="text-gray-500">{error || "Profile not found"}</p>
+        <p className="text-gray-500">{error}</p>
       </div>
     );
+  }
+
+  // Extra safety for TypeScript to ensure non-null profile below
+  if (!profile) {
+    return null;
   }
 
   // Only allow editing if this is the logged-in user's own profile

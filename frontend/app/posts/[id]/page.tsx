@@ -1,6 +1,6 @@
 'use client';
 
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useSearchParams, useRouter, notFound } from 'next/navigation';
 import BackButton from '../components/BackButton';
 import PostHeader from '../components/PostHeader';
 import CommentsList from '../components/CommentsList';
@@ -20,7 +20,10 @@ export default function PostPage({ params }: { params: { id: string } }) {
   } = usePostDetail(postId, groupId);
 
   if (loading) return <div className="p-8 text-center">Loading...</div>;
-  if (!post) return <div className="p-8 text-center text-red-500">Post not found.</div>;
+  if (!post) {
+    // Trigger Next.js 404 page
+    notFound();
+  }
 
   return (
     <div className="max-w-2xl mx-auto mt-10 px-4">

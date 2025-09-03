@@ -28,11 +28,30 @@ export default function RegisterForm() {
   const lastName = watch('last_name') || '';
   const nickname = watch('nickname') || '';
   const aboutMe = watch('about_me') || '';
+  const dobValue = watch('date_of_birth') || '';
   // Max selectable DOB: today minus 13 years
   const dobMaxDate = new Date();
   dobMaxDate.setHours(0, 0, 0, 0);
   dobMaxDate.setFullYear(dobMaxDate.getFullYear() - 13);
   const dobMaxStr = dobMaxDate.toISOString().split('T')[0];
+  // Min selectable DOB: today minus 100 years (disallow age > 100)
+  const dobMinDate = new Date();
+  dobMinDate.setHours(0, 0, 0, 0);
+  dobMinDate.setFullYear(dobMinDate.getFullYear() - 100);
+  const dobMinStr = dobMinDate.toISOString().split('T')[0];
+
+  const getAge = (isoDate: string): number | null => {
+    if (!isoDate) return null;
+    const dob = new Date(isoDate);
+    if (isNaN(dob.getTime())) return null;
+    const today = new Date();
+    let age = today.getFullYear() - dob.getFullYear();
+    const m = today.getMonth() - dob.getMonth();
+    if (m < 0 || (m === 0 && today.getDate() < dob.getDate())) {
+      age--;
+    }
+    return age;
+  };
 
   const onSubmit = async (data: RegisterFormValues) => {
     setLoading(true);
@@ -211,6 +230,7 @@ export default function RegisterForm() {
               type="date"
               className={`input pl-12 ${errors.date_of_birth ? 'input-error' : ''}`}
               max={dobMaxStr}
+              min={dobMinStr}
               {...register('date_of_birth', {
                 required: 'Date of birth is required',
                 validate: {
@@ -227,6 +247,14 @@ export default function RegisterForm() {
                     cutoff.setHours(0,0,0,0);
                     cutoff.setFullYear(cutoff.getFullYear() - 13);
                     return dob <= cutoff || 'You must be at least 13 years old to register';
+                  },
+                  atMost100: value => {
+                    if (!value) return true;
+                    const dob = new Date(value);
+                    const min = new Date();
+                    min.setHours(0,0,0,0);
+                    min.setFullYear(min.getFullYear() - 100);
+                    return dob >= min || 'Age cannot be greater than 100 years';
                   }
                 }
               })}
@@ -236,7 +264,12 @@ export default function RegisterForm() {
             <p className="form-error">{errors.date_of_birth.message}</p>
           )}
           {!errors.date_of_birth && (
-            <p className="mt-1 text-xs text-neutral-500">Minimum age: 13 years.</p>
+            <div className="mt-1 text-xs text-neutral-500 flex items-center justify-between">
+              <p>Allowed age: 13–100 years.</p>
+              {getAge(dobValue) !== null && (
+                <span className="text-neutral-600">Age: {getAge(dobValue)} years</span>
+              )}
+            </div>
           )}
         </div>
 

@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect } from 'react'
-import { useParams, useRouter, useSearchParams } from 'next/navigation'
+import { useParams, useRouter, useSearchParams, notFound } from 'next/navigation'
 import Link from 'next/link'
 import { Lock, ArrowLeft } from 'lucide-react'
 import axios from 'axios'
@@ -67,6 +67,7 @@ export default function GroupDetailPage({
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState<'posts' | 'members' | 'events'>('posts')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [notFoundFlag, setNotFoundFlag] = useState(false)
   
   
   // Posts state via hook
@@ -127,8 +128,12 @@ export default function GroupDetailPage({
     } catch (error: any) {
       console.error('[ERROR] Error fetching group:', error)
       console.error('[ERROR] Error details:', error.response?.data)
-      toast.error('Failed to load group')
-      router.push('/groups')
+      if (error.response?.status === 404) {
+        setNotFoundFlag(true)
+      } else {
+        toast.error('Failed to load group')
+        router.push('/groups')
+      }
     } finally {
       setLoading(false)
     }
@@ -364,7 +369,11 @@ export default function GroupDetailPage({
       </div>
     )
   }
+  if (notFoundFlag) {
+    return notFound()
+  }
   if (!group) {
+    // For non-404 cases where group is still null, keep previous UX (no global 404)
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
         <div className="text-center">

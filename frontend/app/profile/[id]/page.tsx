@@ -1,5 +1,7 @@
 "use client";
 import React, { useEffect, useState } from "react";
+import { notFound } from "next/navigation";
+import UnauthorizedCard from "@/components/ui/UnauthorizedCard";
 import { User as UserIcon, Calendar, Lock, Globe, Mail, Cake } from "lucide-react";
 import Link from "next/link";
 import { useParams, usePathname } from "next/navigation";
@@ -34,6 +36,8 @@ export default function UserProfilePage() {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [notFoundFlag, setNotFoundFlag] = useState(false);
+  const [unauthorizedFlag, setUnauthorizedFlag] = useState(false);
 
   // Simple UUID v4 checker
   const isUUID = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(v);
@@ -56,8 +60,8 @@ export default function UserProfilePage() {
         if (!cancelled) {
           if (match) setResolvedUserId(match.id);
           else {
-            setError("User not found");
             setResolvedUserId(null);
+            setNotFoundFlag(true);
           }
         }
       } catch (e) {
@@ -83,8 +87,9 @@ export default function UserProfilePage() {
       })
       .catch((err) => {
         if (err.response && err.response.status === 404) {
-          setError("User not found");
+          setNotFoundFlag(true);
         } else if (err.response && err.response.status === 401) {
+          setUnauthorizedFlag(true);
           setError("You need to be logged in to view profiles");
         } else {
           setError("Failed to load profile");
@@ -120,10 +125,23 @@ export default function UserProfilePage() {
     );
   }
 
+  if (notFoundFlag) {
+    return notFound();
+  }
+  if (unauthorizedFlag) {
+    return (
+      <UnauthorizedCard
+        loginHref="/login"
+        homeHref="/"
+        title="You need to be logged in to view profiles"
+        description="Please sign in to view user profiles. If you don't have an account, you can create one from the login page."
+      />
+    );
+  }
   if (error || !profile) {
     return (
       <div className="text-center py-8">
-        <p className="text-gray-500">{error || "Profile not found"}</p>
+        <p className="text-gray-500">{error || "Failed to load profile"}</p>
       </div>
     );
   }

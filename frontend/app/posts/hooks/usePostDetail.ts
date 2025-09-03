@@ -42,12 +42,7 @@ export function usePostDetail(postId: string, groupId: string | null) {
   const fetchPost = async () => {
     setLoading(true);
     try {
-      // Attempt regular post first
-      const res = await api.get(`/api/posts/${postId}`, { withCredentials: true });
-      setPost(res.data);
-      setComments(res.data.comments || []);
-    } catch {
-      // If not found, try group paths
+      // If a groupId is provided, strictly validate the post belongs to that group
       if (groupId) {
         try {
           const groupPostsRes = await api.get(`/api/groups/${groupId}/posts`, { withCredentials: true });
@@ -59,12 +54,25 @@ export function usePostDetail(postId: string, groupId: string | null) {
             setPost(foundPost);
             setComments(foundPost.comments || []);
           } else {
+            // Not found within the specified group
             setPost(null);
+            setComments([]);
           }
         } catch {
+          // Group fetch failed; treat as not found within this context
           setPost(null);
+          setComments([]);
         }
-      } else {
+        return; // Do not fall back to global fetch when groupId is present
+      }
+
+      // No groupId: attempt regular post first
+      try {
+        const res = await api.get(`/api/posts/${postId}`, { withCredentials: true });
+        setPost(res.data);
+        setComments(res.data.comments || []);
+      } catch {
+        // As a convenience, attempt to locate the post within any group (best-effort)
         try {
           const groupsRes = await api.get('/api/groups', { withCredentials: true });
           const groups = groupsRes.data || [];
@@ -85,8 +93,10 @@ export function usePostDetail(postId: string, groupId: string | null) {
             }
           }
           setPost(foundPost);
+          setComments(foundPost?.comments || []);
         } catch {
           setPost(null);
+          setComments([]);
         }
       }
     } finally {
