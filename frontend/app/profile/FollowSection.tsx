@@ -18,55 +18,61 @@ interface FollowSectionProps {
   isPublic: boolean;
 }
 
-// Follow button component with exact same logic as people list
-function FollowUserButton({ userId }: { userId: string }) {
+function FollowUserButton({ userId, isPublic = false }: { userId: string, isPublic?: boolean }) {
   const [status, setStatus] = useState<"none" | "requested" | "following">("none");
   const [loading, setLoading] = useState(false);
+  console.log('FollowUserButton render:', { userId, isPublic, status, loading });
 
   useEffect(() => {
     let mounted = true;
-    // Check the relationship status using the new endpoint
-    api.get(`/api/users/${userId}/relationship`).then(res => {
-      if (mounted) {
-        const relationshipStatus = res.data;
-        if (relationshipStatus === "accepted") {
-          setStatus("following");
-        } else if (relationshipStatus === "pending") {
-          setStatus("requested");
-        } else {
-          setStatus("none");
+    // Only check relationship status
+    api.get(`/api/users/${userId}/relationship`)
+      .then(res => {
+        if (mounted) {
+          const relationshipStatus = res.data;
+          if (relationshipStatus === "accepted") {
+            setStatus("following");
+          } else if (relationshipStatus === "pending") {
+            setStatus("requested");
+          } else {
+            setStatus("none");
+          }
         }
-      }
-    }).catch(() => {
-      if (mounted) setStatus("none");
-    });
+      })
+      .catch(() => {
+        if (mounted) setStatus("none");
+      });
     
     return () => { mounted = false; };
   }, [userId]);
 
   const handleFollow = async () => {
-    setLoading(true);
-    setStatus("requested"); // Immediately disable button
-    try {
-      await api.post(`/api/users/${userId}/follow`);
-      // Re-fetch relationship status
-      const res = await api.get(`/api/users/${userId}/relationship`);
-      const relationshipStatus = res.data;
-      if (relationshipStatus === "accepted") {
-        setStatus("following");
-      } else if (relationshipStatus === "pending") {
-        setStatus("requested");
-      } else {
-        setStatus("none");
-      }
-    } catch (e: any) {
-      if (e?.response?.status === 400) {
-        setStatus("requested");
-      } else {
-        setStatus("none");
-      }
+    console.log('handleFollow called', { isPublic });
+    if (loading) {
+      console.log('Already loading, ignoring follow click');
+      return;
     }
-    setLoading(false);
+    
+    setLoading(true);
+    try {
+      console.log('Sending follow request...');
+      await api.post(`/api/users/${userId}/follow`);
+      console.log('Follow request successful');
+      
+      // Always get the latest status from the server
+      const res = await api.get(`/api/users/${userId}/relationship`);
+      console.log('Relationship status from server:', res.data);
+      
+      // Update status based on server response
+      const newStatus = res.data === "accepted" ? "following" : "requested";
+      console.log('Setting status to:', newStatus);
+      setStatus(newStatus);
+    } catch (e) {
+      console.error('Error in follow action:', e);
+      setStatus("none");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleUnfollow = async () => {
@@ -76,11 +82,38 @@ function FollowUserButton({ userId }: { userId: string }) {
     setLoading(false);
   };
 
+  console.log('Rendering button with status:', status);
+  
   if (status === "following") {
-    return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-gray-200 rounded hover:bg-gray-300">Unfollow</button>;
+    return <button 
+      onClick={handleUnfollow} 
+      disabled={loading} 
+      className="px-3 py-1 bg-gray-200 rounded hover:bg-gray-300"
+    >
+      Unfollow
+    </button>;
   }
+  
   if (status === "requested") {
-    return <button onClick={handleUnfollow} disabled={loading} className="px-3 py-1 bg-yellow-100 rounded hover:bg-yellow-200">Cancel Request</button>;
+    console.log('Rendering requested state, isPublic:', isPublic);
+    // Only show Cancel Request for private accounts
+    if (!isPublic) {
+      return <button 
+        onClick={handleUnfollow} 
+        disabled={loading} 
+        className="px-3 py-1 bg-yellow-100 rounded hover:bg-yellow-200"
+      >
+        Cancel Request
+      </button>;
+    }
+    // For public accounts, if we somehow got here, show Follow button
+    return <button 
+      onClick={handleFollow} 
+      disabled={loading} 
+      className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700"
+    >
+      Follow
+    </button>;
   }
   return <button onClick={handleFollow} disabled={loading || status !== "none"} className="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">Follow</button>;
 }
@@ -103,34 +136,87 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
   const { lastMessage } = useWebSocket();
 
   // Fetch followers/following/pending state and post count
-  useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      api.get(`/api/users/${userId}/followers`),
-      api.get(`/api/users/${userId}/following`),
-      isOwnProfile ? api.get(`/api/users/${userId}/follow-requests`) : Promise.resolve({ data: [] })
-    ])
-      .then(([followersRes, followingRes, pendingRes]) => {
-        // Map backend Follower objects to flat UserProfileLite[]
-        setFollowers((followersRes.data || []).map((item: any) => item.follower || item));
-        setFollowing((followingRes.data || []).map((item: any) => item.following || item));
-        setPending((pendingRes.data || []).map((item: any) => item.follower || item));
-        setPendingRelationships(pendingRes.data || []);
-        
-        // Fetch post count separately with proper error handling
-        api.get(`/api/users/${userId}/posts/count`, { withCredentials: true })
-          .then((countRes) => {
-            setPostCount(countRes.data.count || 0);
-          })
-          .catch(() => {
-            setPostCount(0); // Set to 0 if post count can't be loaded
-          });
-        
+  const fetchProfileData = async () => {
+    try {
+      setLoading(true);
+      const [followersRes, followingRes, pendingRes] = await Promise.all([
+        api.get(`/api/users/${userId}/followers`),
+        api.get(`/api/users/${userId}/following`),
+        isOwnProfile ? api.get(`/api/users/${userId}/follow-requests`) : Promise.resolve({ data: [] })
+      ]);
 
-      })
-      .catch(() => setError("Failed to load follow data"))
-      .finally(() => setLoading(false));
-  }, [userId, isOwnProfile]);
+      // Map backend Follower objects to flat UserProfileLite[]
+      const mappedFollowers = (followersRes.data || []).map((item: any) => ({
+        id: item.follower?.id || item.id,
+        first_name: item.follower?.first_name || item.first_name,
+        last_name: item.follower?.last_name || item.last_name,
+        nickname: item.follower?.nickname || item.nickname,
+        avatar_path: item.follower?.avatar_path || item.avatar_path
+      }));
+
+      const mappedFollowing = (followingRes.data || []).map((item: any) => ({
+        id: item.following?.id || item.id,
+        first_name: item.following?.first_name || item.first_name,
+        last_name: item.following?.last_name || item.last_name,
+        nickname: item.following?.nickname || item.nickname,
+        avatar_path: item.following?.avatar_path || item.avatar_path
+      }));
+
+      const mappedPending = (pendingRes.data || []).map((item: any) => ({
+        id: item.follower?.id || item.id,
+        first_name: item.follower?.first_name || item.first_name,
+        last_name: item.follower?.last_name || item.last_name,
+        nickname: item.follower?.nickname || item.nickname,
+        avatar_path: item.follower?.avatar_path || item.avatar_path
+      }));
+
+      setFollowers(mappedFollowers);
+      setFollowing(mappedFollowing);
+      setPending(mappedPending);
+      setPendingRelationships(pendingRes.data || []);
+      
+      // Fetch post count
+      const countRes = await api.get(`/api/users/${userId}/posts/count`, { withCredentials: true });
+      setPostCount(countRes.data.count || 0);
+    } catch (error) {
+      console.error('Error fetching profile data:', error);
+      setError("Failed to load profile data");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // Initial data fetch
+  useEffect(() => {
+    fetchProfileData();
+
+    // WebSocket message handler
+    const handleMessage = (message: any) => {
+      if (message.type === 'follow' && message.following_id === userId) {
+        // Refresh followers list when a new follow is received
+        api.get(`/api/users/${userId}/followers`)
+          .then(response => {
+            const mappedFollowers = response.data.map((item: any) => ({
+              id: item.follower?.id || item.id,
+              first_name: item.follower?.first_name || item.first_name,
+              last_name: item.follower?.last_name || item.last_name,
+              nickname: item.follower?.nickname || item.nickname,
+              avatar_path: item.follower?.avatar_path || item.avatar_path
+            }));
+            setFollowers(mappedFollowers);
+          });
+      }
+    };
+
+    // Set up WebSocket listener if available
+    if (lastMessage) {
+      handleMessage(lastMessage);
+    }
+
+    return () => {
+      // Cleanup if needed
+    };
+  }, [userId, isOwnProfile, lastMessage]);
 
   // Real-time: when a follow_request WS message arrives for this profile owner, update pending list immediately
   useEffect(() => {
@@ -197,13 +283,28 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
       const followerRelationship = pendingRelationships.find((f: any) => f.follower.id === followerUserId);
       if (followerRelationship) {
         await api.post(`/api/users/${userId}/follow-requests/${followerRelationship.follower_id}/accept`);
+        
+        // Remove from pending requests
         setPending(pending.filter((f) => f.id !== followerUserId));
-        setFollowers(await (await api.get(`/api/users/${userId}/followers`)).data);
+        
+        // Fetch updated followers list and map the response correctly
+        const response = await api.get(`/api/users/${userId}/followers`);
+        const mappedFollowers = response.data.map((item: any) => ({
+          id: item.follower.id,
+          first_name: item.follower.first_name,
+          last_name: item.follower.last_name,
+          nickname: item.follower.nickname,
+          avatar_path: item.follower.avatar_path
+        }));
+        
+        setFollowers(mappedFollowers);
       }
-    } catch {
+    } catch (error) {
+      console.error('Error accepting follow request:', error);
       setError("Failed to accept request");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
    const handleDecline = async (followerUserId: string) => {
     setLoading(true);
@@ -212,12 +313,21 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
       const followerRelationship = pendingRelationships.find((f: any) => f.follower.id === followerUserId);
       if (followerRelationship) {
         await api.post(`/api/users/${userId}/follow-requests/${followerRelationship.follower_id}/decline`);
-        setPending(pending.filter((f) => f.id !== followerUserId));
+        
+        // Update the pending list by removing the declined request
+        setPending(prev => prev.filter((f) => f.id !== followerUserId));
+        
+        // Also remove from pending relationships
+        setPendingRelationships(prev => 
+          prev.filter(rel => rel.follower.id !== followerUserId)
+        );
       }
-    } catch {
+    } catch (error) {
+      console.error('Error declining follow request:', error);
       setError("Failed to decline request");
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   return (
@@ -226,7 +336,7 @@ export default function FollowSection({ userId, isOwnProfile, isPublic }: Follow
       {/* Follow/Unfollow Button (not for own profile) */}
       {!isOwnProfile && (
         <div className="mb-4 flex justify-center">
-          <FollowUserButton userId={userId} />
+          <FollowUserButton userId={userId} isPublic={isPublic} />
         </div>
       )}
       {/* Followers/Following counts */}
