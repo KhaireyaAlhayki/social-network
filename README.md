@@ -196,7 +196,7 @@ npm test
 - Hawra Fadhel Abbas
 - Maryam Ali Hasan
 - Alya Hasan Aldaka
-- Khayria Husain Alhaiki
+- Khayria Husain Alhayki
 
 ## License
 
